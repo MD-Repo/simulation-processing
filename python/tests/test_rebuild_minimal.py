@@ -350,7 +350,6 @@ def test_real_misato_sim(tmp_path):
 
 
 # --- the fit when GROMACS has no mass for an atom (#32) ------------------------
-CPPTRAJ = shutil.which("cpptraj")
 
 
 def test_the_fit_falls_back_only_on_missing_masses(tmp_path):
@@ -360,16 +359,15 @@ def test_the_fit_falls_back_only_on_missing_masses(tmp_path):
     assert "-fit rot+trans" in text
     assert "grep -q 'Masses were requested'" in text
     assert 'exit "$FIT_RC"' in text  # any other gmx failure still stops it
-    assert "reference $OUTDIR/minimal.pdb [ref]" in text
-    assert "trajout $OUTDIR/minimal.xtc xtc" in text
-    assert "rm -f $OUTDIR/minimal_fit.log $OUTDIR/cpptraj_minimal_fit.in" in text
+    assert "fit_xtc.py\" $OUTDIR/minimal.pdb $OUTDIR/minimal_temp.xtc $OUTDIR/minimal.xtc" in text
+    assert "rm -f $OUTDIR/minimal_fit.log" in text
 
 
 @needs_gmx
-@pytest.mark.skipif(CPPTRAJ is None, reason="no cpptraj")
 def test_atoms_gromacs_has_no_mass_for_are_still_fitted(tmp_path):
     """An alchemical cysteine's dummy atom (DU in CYZ, PNNL's TI runs) stops
-    GROMACS's mass-weighted fit; cpptraj fits onto the same reference."""
+    GROMACS's mass-weighted fit; fit_xtc.py fits onto the same reference and
+    leaves the box as it was, as GROMACS does (cpptraj rotated it)."""
     import MDAnalysis as mda
 
     atoms = [
@@ -402,6 +400,7 @@ def test_atoms_gromacs_has_no_mass_for_are_still_fitted(tmp_path):
     ) as w:
         for k in range(3):
             u.trajectory.ts.time = 10.0 * k
+            u.trajectory.ts.dimensions = [57.3, 57.3, 40.5, 60, 60, 90]
             u.atoms.positions = (base @ rot.T) + [k, 2 * k, 0]
             w.write(u.atoms)
 
@@ -413,11 +412,18 @@ def test_atoms_gromacs_has_no_mass_for_are_still_fitted(tmp_path):
         ["bash", str(script)], capture_output=True, text=True
     )
     assert run.returncode == 0, run.stdout + run.stderr
-    assert "fitting minimal.xtc with cpptraj" in run.stdout
+    assert "fitting minimal.xtc unweighted" in run.stdout
 
     t, x = rb.read_xtc(str(tmp_path / "minimal.xtc"))
     assert np.allclose(t, [0, 10, 20])
     assert np.abs(x - base[None]).max() < 0.02  # Å; the rigid motion is undone
+    from MDAnalysis.lib.formats.libmdaxdr import XTCFile
+
+    with XTCFile(str(tmp_path / "minimal.xtc")) as xtc:
+        for fr in xtc:  # nm, as GROMACS wrote it, not rotated
+            assert np.allclose(
+                [np.linalg.norm(v) for v in fr.box], [5.73, 5.73, 4.05], atol=1e-3
+            )
     left = sorted(n for n in os.listdir(tmp_path) if not n.startswith("."))
     assert left == [  # the fit log and cpptraj input are removed
         "fit.sh",

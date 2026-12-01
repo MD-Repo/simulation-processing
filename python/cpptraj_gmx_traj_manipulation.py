@@ -1686,15 +1686,16 @@ def write_fit_commands(f, prefix):
     .tpr carries its own coordinates, so fitting onto one would lose the
     principal-axis orientation minimal.pdb was rotated to.
 
-    So on that error only, cpptraj does the same fit onto the same rotated
-    reference, weighting every atom equally. Any other GROMACS failure still
-    stops the script. Expects GMX and OUTDIR set."""
+    So on that error only, fit_xtc.py does the same fit onto the same rotated
+    reference, weighting every atom equally and leaving boxes and times as
+    GROMACS does. Any other GROMACS failure still stops the script. Expects
+    GMX and OUTDIR set."""
 
     ref = f"$OUTDIR/{prefix}.pdb"
     temp = f"$OUTDIR/{prefix}_temp.xtc"
     out = f"$OUTDIR/{prefix}.xtc"
     log = f"$OUTDIR/{prefix}_fit.log"
-    cppin = f"$OUTDIR/cpptraj_{prefix}_fit.in"
+    fitter = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fit_xtc.py")
     f.write("set +e\n")
     f.write(
         f"$GMX trjconv -s {ref} -f {temp} -o {out} -fit rot+trans "
@@ -1709,20 +1710,12 @@ def write_fit_commands(f, prefix):
     f.write("  fi\n")
     f.write(
         "  echo '[!] GROMACS has no mass for some atoms; "
-        f"fitting {prefix}.xtc with cpptraj, unweighted'\n"
+        f"fitting {prefix}.xtc unweighted'\n"
     )
     f.write(f"  rm -f {out}\n")
-    f.write(f"  cat > {cppin} <<EOF\n")
-    f.write(f"parm {ref}\n")
-    f.write(f"reference {ref} [ref]\n")
-    f.write(f"trajin {temp}\n")
-    f.write("rms ref [ref] @*\n")
-    f.write(f"trajout {out} xtc\n")
-    f.write("run\n")
-    f.write("EOF\n")
-    f.write(f"  cpptraj -i {cppin}\n")
+    f.write(f'  "{sys.executable}" "{fitter}" {ref} {temp} {out}\n')
     f.write("fi\n")
-    f.write(f"rm -f {log} {cppin}\n\n")
+    f.write(f"rm -f {log}\n\n")
 
 
 # --------------------------------------------------
