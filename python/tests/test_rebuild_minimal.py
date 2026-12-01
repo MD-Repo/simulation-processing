@@ -347,3 +347,81 @@ def test_real_misato_sim(tmp_path):
         new.trajectory[i]
         old.trajectory[i]
         assert np.abs(kept.positions - old.atoms.positions).max() <= 0.011, i
+
+
+# --- the fit when GROMACS has no mass for an atom (#32) ------------------------
+CPPTRAJ = shutil.which("cpptraj")
+
+
+def test_the_fit_falls_back_only_on_missing_masses(tmp_path):
+    f = io.StringIO()
+    conv.write_fit_commands(f, "minimal")
+    text = f.getvalue()
+    assert "-fit rot+trans" in text
+    assert "grep -q 'Masses were requested'" in text
+    assert 'exit "$FIT_RC"' in text  # any other gmx failure still stops it
+    assert "reference $OUTDIR/minimal.pdb [ref]" in text
+    assert "trajout $OUTDIR/minimal.xtc xtc" in text
+    assert "rm -f $OUTDIR/minimal_fit.log $OUTDIR/cpptraj_minimal_fit.in" in text
+
+
+@needs_gmx
+@pytest.mark.skipif(CPPTRAJ is None, reason="no cpptraj")
+def test_atoms_gromacs_has_no_mass_for_are_still_fitted(tmp_path):
+    """An alchemical cysteine's dummy atom (DU in CYZ, PNNL's TI runs) stops
+    GROMACS's mass-weighted fit; cpptraj fits onto the same reference."""
+    import MDAnalysis as mda
+
+    atoms = [
+        ("N", "CYZ", 1, "N"),
+        ("CA", "CYZ", 1, "C"),
+        ("C", "CYZ", 1, "C"),
+        ("SG", "CYZ", 1, "S"),
+        ("DU", "CYZ", 1, ""),
+    ]
+    rng = np.random.default_rng(3)
+    base = rng.uniform(5, 15, size=(len(atoms), 3))
+    lines = []
+    for i, ((name, res, rid, el), xyz) in enumerate(zip(atoms, base), 1):
+        lines.append(
+            f"ATOM  {i:5} {name:<4} {res:<3} A{rid:4}    "
+            f"{xyz[0]:8.3f}{xyz[1]:8.3f}{xyz[2]:8.3f}  1.00  0.00          {el:>2}"
+        )
+    (tmp_path / "minimal.pdb").write_text("\n".join(lines) + "\nEND\n")
+    u = mda.Universe(str(tmp_path / "minimal.pdb"))
+    theta = np.radians(30)
+    rot = np.array(
+        [
+            [np.cos(theta), -np.sin(theta), 0],
+            [np.sin(theta), np.cos(theta), 0],
+            [0, 0, 1],
+        ]
+    )
+    with mda.coordinates.XTC.XTCWriter(
+        str(tmp_path / "minimal_temp.xtc"), len(atoms)
+    ) as w:
+        for k in range(3):
+            u.trajectory.ts.time = 10.0 * k
+            u.atoms.positions = (base @ rot.T) + [k, 2 * k, 0]
+            w.write(u.atoms)
+
+    script = tmp_path / "fit.sh"
+    with open(script, "w") as f:
+        f.write(f"#!/usr/bin/env bash\nset -eu\nGMX={GMX}\nOUTDIR={tmp_path}\n")
+        conv.write_fit_commands(f, "minimal")
+    run = __import__("subprocess").run(
+        ["bash", str(script)], capture_output=True, text=True
+    )
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert "fitting minimal.xtc with cpptraj" in run.stdout
+
+    t, x = rb.read_xtc(str(tmp_path / "minimal.xtc"))
+    assert np.allclose(t, [0, 10, 20])
+    assert np.abs(x - base[None]).max() < 0.02  # Å; the rigid motion is undone
+    left = sorted(n for n in os.listdir(tmp_path) if not n.startswith("."))
+    assert left == [  # the fit log and cpptraj input are removed
+        "fit.sh",
+        "minimal.pdb",
+        "minimal.xtc",
+        "minimal_temp.xtc",
+    ]
