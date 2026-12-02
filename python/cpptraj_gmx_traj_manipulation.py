@@ -1674,6 +1674,139 @@ def label_gromacs_pdbs(outdir, lipid_present):
 
 
 # --------------------------------------------------
+def write_fit_commands(f, prefix):
+    """The bash that fits $OUTDIR/<prefix>_temp.xtc onto the rotated
+    $OUTDIR/<prefix>.pdb and writes $OUTDIR/<prefix>.xtc.
+
+    GROMACS fits first, weighting by mass. It reads masses for a PDB from its
+    own atom-name database, so any atom it does not know stops it: Martini
+    beads (GL1, BB) and the dummy atoms of an alchemical topology (DU in a
+    CYZ residue) both end in "Masses were requested, but for some atom(s)
+    masses could not be found" (#32). The masses are in the input .tpr, but a
+    .tpr carries its own coordinates, so fitting onto one would lose the
+    principal-axis orientation minimal.pdb was rotated to.
+
+    So on that error only, fit_xtc.py does the same fit onto the same rotated
+    reference, weighting every atom equally and leaving boxes and times as
+    GROMACS does. Any other GROMACS failure still stops the script. Expects
+    GMX and OUTDIR set."""
+
+    ref = f"$OUTDIR/{prefix}.pdb"
+    temp = f"$OUTDIR/{prefix}_temp.xtc"
+    out = f"$OUTDIR/{prefix}.xtc"
+    log = f"$OUTDIR/{prefix}_fit.log"
+    fitter = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fit_xtc.py")
+    f.write("set +e\n")
+    f.write(
+        f"$GMX trjconv -s {ref} -f {temp} -o {out} -fit rot+trans "
+        f"> {log} 2>&1 <<EOF\n0\n0\nEOF\n"
+    )
+    f.write("FIT_RC=$?\n")
+    f.write("set -e\n")
+    f.write(f"cat {log}\n")
+    f.write('if [[ "$FIT_RC" -ne 0 ]]; then\n')
+    f.write(f"  if ! grep -q 'Masses were requested' {log}; then\n")
+    f.write('    exit "$FIT_RC"\n')
+    f.write("  fi\n")
+    f.write(
+        "  echo '[!] GROMACS has no mass for some atoms; "
+        f"fitting {prefix}.xtc unweighted'\n"
+    )
+    f.write(f"  rm -f {out}\n")
+    f.write(f'  "{sys.executable}" "{fitter}" {ref} {temp} {out}\n')
+    f.write("fi\n")
+    f.write(f"rm -f {log}\n\n")
+
+
+# --------------------------------------------------
+def write_minimal_commands(f, outdir, lipid_present):
+    """The bash that writes minimal.pdb, minimal.xtc and minimal.gro from
+    $STRUCT_REF (full.pdb) and $OUTDIR/full.xtc: every atom but water, the
+    stripped ions (and lipids), rotated to principal axes, the trajectory
+    fitted on it. write_gromacs_bash and rebuild_minimal.py (MISATO's minimal
+    files, which lost their MOL ligand 2025-10-14..2026-04-29: #30) both use
+    it, so a rebuild matches what processing writes. Expects GMX, OUTDIR and
+    STRUCT_REF set."""
+
+    # Create index groups for minimal (protein-only)
+    # First, check if "non-Water" group exists and get its number
+    f.write("echo '[*] Detecting available groups'\n")
+    f.write(
+        "BASE_GROUP_NUM=$(echo q | $GMX make_ndx -f $STRUCT_REF -o /dev/null 2>&1 "
+        "| grep -E '^[[:space:]]*[0-9]+' | grep 'non-Water' "
+        "| head -1 | awk '{print $1}')\n"
+    )
+    f.write('if [[ -z "$BASE_GROUP_NUM" ]]; then\n')
+    f.write("  BASE_GROUP_NUM=0  # Use System if non-Water not found\n")
+    f.write("fi\n\n")
+
+    if lipid_present:
+        f.write("echo '[*] Creating index groups for minimal (protein-only)'\n")
+        f.write("$GMX make_ndx -f $STRUCT_REF -o $OUTDIR/index_minimal.ndx <<EOF\n")
+        f.write(
+            f'$BASE_GROUP_NUM & !r {" ".join(KNOWN_IONS + KNOWN_LIPIDS)}\nq\nEOF\n\n'
+        )
+    else:
+        f.write("echo '[*] Creating index groups (protein-only, no lipids)'\n")
+        f.write("$GMX make_ndx -f $STRUCT_REF -o $OUTDIR/index_minimal.ndx <<EOF\n")
+        f.write(f'$BASE_GROUP_NUM & !r {" ".join(KNOWN_IONS)}\nq\nEOF\n\n')
+
+    # Extract protein-only trajectory (temp)
+    # Get the last group number from the index file (the one we just created)
+    f.write("echo '[*] Extracting protein-only trajectory (minimal_temp.xtc)'\n")
+    f.write("MINIMAL_GROUP_NUM=$(grep -c '\\[ .* \\]' $OUTDIR/index_minimal.ndx)\n")
+    f.write(
+        "MINIMAL_GROUP_NUM=$((MINIMAL_GROUP_NUM - 1))  # Groups are 0-indexed\n"
+    )
+    f.write(
+        "$GMX trjconv -s $STRUCT_REF -f $OUTDIR/full.xtc -n $OUTDIR/index_minimal.ndx "
+        "-o $OUTDIR/minimal_temp.xtc <<EOF\n"
+    )
+    f.write("$MINIMAL_GROUP_NUM\nEOF\n\n")
+
+    # Extract protein-only structure (temp)
+    f.write("echo '[*] Writing temp minimal.pdb from full.pdb'\n")
+    f.write(
+        "$GMX trjconv -s $STRUCT_REF -f $OUTDIR/full.pdb -n $OUTDIR/index_minimal.ndx "
+        "-o $OUTDIR/minimal_temp.pdb -dump 0 <<EOF\n"
+    )
+    f.write("$MINIMAL_GROUP_NUM\nEOF\n\n")
+
+    # Rotate minimal structure to principal components and then rotate 90 degrees
+    f.write("echo '[*] Rotating minimal structure to principal components'\n")
+    f.write(
+        "echo 1 | $GMX editconf -f $OUTDIR/minimal_temp.pdb "
+        "-o $OUTDIR/min_princ.pdb -princ >/dev/null 2>&1\n"
+    )
+    f.write(
+        "$GMX editconf -f $OUTDIR/min_princ.pdb "
+        "-o $OUTDIR/minimal.pdb -rotate 0 0 90 >/dev/null 2>&1\n\n"
+    )
+
+    # Superimpose minimal trajectory using rotated structure
+    f.write("echo '[*] Writing superimposed minimal.xtc'\n")
+    write_fit_commands(f, "minimal")
+
+    if os.path.isfile(os.path.join(outdir, "full.tpr")):
+        f.write("echo '[*] Writing minimal.tpr'\n")
+        f.write(
+            "$GMX convert-tpr -s $OUTDIR/full.tpr -o $OUTDIR/minimal.tpr "
+            "-n $OUTDIR/index_minimal.ndx <<EOF\n$MINIMAL_GROUP_NUM\nEOF\n\n"
+        )
+        f.write(
+            "$GMX trjconv -s $OUTDIR/minimal.tpr -f $OUTDIR/minimal.xtc "
+            "-o $OUTDIR/minimal.gro -dump 0 <<EOF\n0\nEOF\n\n"
+        )
+    else:
+        # Dump frame 0 from the *fitted* minimal trajectory using the fitted ref
+        f.write("echo '[*] Writing minimal.gro'\n")
+        f.write(
+            "$GMX trjconv -s $OUTDIR/minimal.pdb -f $OUTDIR/minimal.xtc "
+            "-o $OUTDIR/minimal.gro -dump 0 <<EOF\n0\nEOF\n\n"
+        )
+
+
+# --------------------------------------------------
 def write_gromacs_bash(
     topfile, trajfile, tpr_file, coord_file, outdir, lipid_present, gmx_path
 ):
@@ -1851,85 +1984,7 @@ def write_gromacs_bash(
             # cpptraj outputs full.pdb atom-for-atom with full.xtc, so use it as reference.
             f.write("STRUCT_REF=$OUTDIR/full.pdb\n\n")
 
-        # Create index groups for minimal (protein-only)
-        # First, check if "non-Water" group exists and get its number
-        f.write("echo '[*] Detecting available groups'\n")
-        f.write(
-            "BASE_GROUP_NUM=$(echo q | $GMX make_ndx -f $STRUCT_REF -o /dev/null 2>&1 "
-            "| grep -E '^[[:space:]]*[0-9]+' | grep 'non-Water' "
-            "| head -1 | awk '{print $1}')\n"
-        )
-        f.write('if [[ -z "$BASE_GROUP_NUM" ]]; then\n')
-        f.write("  BASE_GROUP_NUM=0  # Use System if non-Water not found\n")
-        f.write("fi\n\n")
-
-        if lipid_present:
-            f.write("echo '[*] Creating index groups for minimal (protein-only)'\n")
-            f.write("$GMX make_ndx -f $STRUCT_REF -o $OUTDIR/index_minimal.ndx <<EOF\n")
-            f.write(
-                f'$BASE_GROUP_NUM & !r {" ".join(KNOWN_IONS + KNOWN_LIPIDS)}\nq\nEOF\n\n'
-            )
-        else:
-            f.write("echo '[*] Creating index groups (protein-only, no lipids)'\n")
-            f.write("$GMX make_ndx -f $STRUCT_REF -o $OUTDIR/index_minimal.ndx <<EOF\n")
-            f.write(f'$BASE_GROUP_NUM & !r {" ".join(KNOWN_IONS)}\nq\nEOF\n\n')
-
-        # Extract protein-only trajectory (temp)
-        # Get the last group number from the index file (the one we just created)
-        f.write("echo '[*] Extracting protein-only trajectory (minimal_temp.xtc)'\n")
-        f.write("MINIMAL_GROUP_NUM=$(grep -c '\\[ .* \\]' $OUTDIR/index_minimal.ndx)\n")
-        f.write(
-            "MINIMAL_GROUP_NUM=$((MINIMAL_GROUP_NUM - 1))  # Groups are 0-indexed\n"
-        )
-        f.write(
-            "$GMX trjconv -s $STRUCT_REF -f $OUTDIR/full.xtc -n $OUTDIR/index_minimal.ndx "
-            "-o $OUTDIR/minimal_temp.xtc <<EOF\n"
-        )
-        f.write("$MINIMAL_GROUP_NUM\nEOF\n\n")
-
-        # Extract protein-only structure (temp)
-        f.write("echo '[*] Writing temp minimal.pdb from full.pdb'\n")
-        f.write(
-            "$GMX trjconv -s $STRUCT_REF -f $OUTDIR/full.pdb -n $OUTDIR/index_minimal.ndx "
-            "-o $OUTDIR/minimal_temp.pdb -dump 0 <<EOF\n"
-        )
-        f.write("$MINIMAL_GROUP_NUM\nEOF\n\n")
-
-        # Rotate minimal structure to principal components and then rotate 90 degrees
-        f.write("echo '[*] Rotating minimal structure to principal components'\n")
-        f.write(
-            "echo 1 | $GMX editconf -f $OUTDIR/minimal_temp.pdb "
-            "-o $OUTDIR/min_princ.pdb -princ >/dev/null 2>&1\n"
-        )
-        f.write(
-            "$GMX editconf -f $OUTDIR/min_princ.pdb "
-            "-o $OUTDIR/minimal.pdb -rotate 0 0 90 >/dev/null 2>&1\n\n"
-        )
-
-        # Superimpose minimal trajectory using rotated structure
-        f.write("echo '[*] Writing superimposed minimal.xtc'\n")
-        f.write(
-            "$GMX trjconv -s $OUTDIR/minimal.pdb -f $OUTDIR/minimal_temp.xtc "
-            "-o $OUTDIR/minimal.xtc -fit rot+trans <<EOF\n0\n0\nEOF\n\n"
-        )
-
-        if os.path.isfile(os.path.join(outdir, "full.tpr")):
-            f.write("echo '[*] Writing minimal.tpr'\n")
-            f.write(
-                "$GMX convert-tpr -s $OUTDIR/full.tpr -o $OUTDIR/minimal.tpr "
-                "-n $OUTDIR/index_minimal.ndx <<EOF\n$MINIMAL_GROUP_NUM\nEOF\n\n"
-            )
-            f.write(
-                "$GMX trjconv -s $OUTDIR/minimal.tpr -f $OUTDIR/minimal.xtc "
-                "-o $OUTDIR/minimal.gro -dump 0 <<EOF\n0\nEOF\n\n"
-            )
-        else:
-            # Dump frame 0 from the *fitted* minimal trajectory using the fitted ref
-            f.write("echo '[*] Writing minimal.gro'\n")
-            f.write(
-                "$GMX trjconv -s $OUTDIR/minimal.pdb -f $OUTDIR/minimal.xtc "
-                "-o $OUTDIR/minimal.gro -dump 0 <<EOF\n0\nEOF\n\n"
-            )
+        write_minimal_commands(f, outdir, lipid_present)
 
         # Clean up temporary files
         # f.write(
@@ -1974,10 +2029,7 @@ def write_gromacs_bash(
 
             # Superimpose minimal_lipid trajectory using rotated structure
             f.write("echo '[*] Writing superimposed minimal_lipid.xtc'\n")
-            f.write(
-                "$GMX trjconv -s $OUTDIR/minimal_lipid.pdb -f $OUTDIR/minimal_lipid_temp.xtc "
-                "-o $OUTDIR/minimal_lipid.xtc -fit rot+trans <<EOF\n0\n0\nEOF\n\n"
-            )
+            write_fit_commands(f, "minimal_lipid")
 
             # Clean up temporary files
             f.write(
@@ -1992,16 +2044,30 @@ def write_gromacs_bash(
 
 # --------------------------------------------------
 # Residues
+#
+# Every name mdr-process's sequence extraction reads as water
+# (mdrepo-rs mdr-process/src/sequence.rs) is here too. Desmond names TIP3P
+# T3P, and without it Zenodo 4501408's 20 staging deposits kept all their
+# water in minimal.*: 190,491 of 221,089 atoms, which crashed the preview
+# until #58 and then showed the protein buried in solvent (#59).
 KNOWN_WATER = [
     "WAT",
     "HOH",
+    "H2O",
+    "DOD",
+    "TIP",
     "TIP3",
     "TIP3P",
+    "TP3",
+    "T3P",
     "TIP4",
     "TIP4P",
+    "T4P",
     "TIP5",
+    "T5P",
     "OPC",
     "SPC",
+    "SPCE",
     "SOL",
 ]
 KNOWN_IONS = [

@@ -143,6 +143,22 @@ DEFAULT_PG_DUMP = "/usr/lib/postgresql/15/bin/pg_dump"
 
 DEFAULT_WORK_DIR = "/opt/mdrepo/backups"
 
+
+def default_work_dir(server: str) -> str:
+    """The local scratch directory for one server's dump
+
+    One directory per server, because the local file names are the same for
+    every server (mdrepo.DD.sql.gz, mdrepo.latest.sql.gz, archive.*) and the
+    lock is per server, so prod and staging can run at once. On 2026-12-01
+    they did: prod's first-of-the-month run (three uploads, each waiting 900 s
+    for a TACC replica) lasted until 01:15Z, past staging's 01:10Z start.
+    Staging's dump overwrote prod's local files, and prod's cleanup then
+    deleted them while staging was still uploading, so staging's put of
+    mdrepo.latest.sql.gz failed with "not found".
+    """
+
+    return os.path.join(DEFAULT_WORK_DIR, server)
+
 # Only a finished pg_dump writes this, so its presence in the last few KB
 # separates "the dump ended" from "the dump stopped".
 COMPLETE_MARKER = b"PostgreSQL database dump complete"
@@ -246,9 +262,9 @@ def get_args() -> Args:
     parser.add_argument(
         "-w",
         "--work-dir",
-        help="Local scratch directory for the dump",
+        help=f"Local scratch directory for the dump (default: {DEFAULT_WORK_DIR}/<server>)",
         metavar="DIR",
-        default=DEFAULT_WORK_DIR,
+        default=None,
     )
 
     parser.add_argument(
@@ -339,7 +355,7 @@ def get_args() -> Args:
 
     return Args(
         server=args.server,
-        work_dir=args.work_dir,
+        work_dir=args.work_dir or default_work_dir(args.server),
         collection=args.collection or IRODS_COLLECTIONS[args.server],
         pg_dump=args.pg_dump,
         swift_container=args.swift_container or SWIFT_CONTAINERS[args.server],
