@@ -200,8 +200,8 @@ Notes:
   tool's directory to this `PATH=`.
 - **Staging and prod share one `PATH=` line.** Cron applies an environment
   setting to every job *below* it in the file, so the single `PATH=` covers both
-  server blocks — and the two `export_mapping_file.py` jobs above it keep cron's
-  default environment. Add new queue jobs below the `PATH=` line, not above it.
+  server blocks — and the three `export_mapping_file.py` jobs (pdb, uniprot,
+  inchikey) above it keep cron's default environment. Add new queue jobs below the `PATH=` line, not above it.
 - **Staging and prod are kept on distinct lock / log names** (`-staging` vs
   `-prod`) so the two never collide; the worker also self-locks per server.
 
