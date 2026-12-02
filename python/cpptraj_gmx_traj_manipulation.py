@@ -1674,6 +1674,51 @@ def label_gromacs_pdbs(outdir, lipid_present):
 
 
 # --------------------------------------------------
+def write_fit_commands(f, prefix):
+    """The bash that fits $OUTDIR/<prefix>_temp.xtc onto the rotated
+    $OUTDIR/<prefix>.pdb and writes $OUTDIR/<prefix>.xtc.
+
+    GROMACS fits first, weighting by mass. It reads masses for a PDB from its
+    own atom-name database, so any atom it does not know stops it: Martini
+    beads (GL1, BB) and the dummy atoms of an alchemical topology (DU in a
+    CYZ residue) both end in "Masses were requested, but for some atom(s)
+    masses could not be found" (#32). The masses are in the input .tpr, but a
+    .tpr carries its own coordinates, so fitting onto one would lose the
+    principal-axis orientation minimal.pdb was rotated to.
+
+    So on that error only, fit_xtc.py does the same fit onto the same rotated
+    reference, weighting every atom equally and leaving boxes and times as
+    GROMACS does. Any other GROMACS failure still stops the script. Expects
+    GMX and OUTDIR set."""
+
+    ref = f"$OUTDIR/{prefix}.pdb"
+    temp = f"$OUTDIR/{prefix}_temp.xtc"
+    out = f"$OUTDIR/{prefix}.xtc"
+    log = f"$OUTDIR/{prefix}_fit.log"
+    fitter = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fit_xtc.py")
+    f.write("set +e\n")
+    f.write(
+        f"$GMX trjconv -s {ref} -f {temp} -o {out} -fit rot+trans "
+        f"> {log} 2>&1 <<EOF\n0\n0\nEOF\n"
+    )
+    f.write("FIT_RC=$?\n")
+    f.write("set -e\n")
+    f.write(f"cat {log}\n")
+    f.write('if [[ "$FIT_RC" -ne 0 ]]; then\n')
+    f.write(f"  if ! grep -q 'Masses were requested' {log}; then\n")
+    f.write('    exit "$FIT_RC"\n')
+    f.write("  fi\n")
+    f.write(
+        "  echo '[!] GROMACS has no mass for some atoms; "
+        f"fitting {prefix}.xtc unweighted'\n"
+    )
+    f.write(f"  rm -f {out}\n")
+    f.write(f'  "{sys.executable}" "{fitter}" {ref} {temp} {out}\n')
+    f.write("fi\n")
+    f.write(f"rm -f {log}\n\n")
+
+
+# --------------------------------------------------
 def write_minimal_commands(f, outdir, lipid_present):
     """The bash that writes minimal.pdb, minimal.xtc and minimal.gro from
     $STRUCT_REF (full.pdb) and $OUTDIR/full.xtc: every atom but water, the
@@ -1740,10 +1785,7 @@ def write_minimal_commands(f, outdir, lipid_present):
 
     # Superimpose minimal trajectory using rotated structure
     f.write("echo '[*] Writing superimposed minimal.xtc'\n")
-    f.write(
-        "$GMX trjconv -s $OUTDIR/minimal.pdb -f $OUTDIR/minimal_temp.xtc "
-        "-o $OUTDIR/minimal.xtc -fit rot+trans <<EOF\n0\n0\nEOF\n\n"
-    )
+    write_fit_commands(f, "minimal")
 
     if os.path.isfile(os.path.join(outdir, "full.tpr")):
         f.write("echo '[*] Writing minimal.tpr'\n")
@@ -1987,10 +2029,7 @@ def write_gromacs_bash(
 
             # Superimpose minimal_lipid trajectory using rotated structure
             f.write("echo '[*] Writing superimposed minimal_lipid.xtc'\n")
-            f.write(
-                "$GMX trjconv -s $OUTDIR/minimal_lipid.pdb -f $OUTDIR/minimal_lipid_temp.xtc "
-                "-o $OUTDIR/minimal_lipid.xtc -fit rot+trans <<EOF\n0\n0\nEOF\n\n"
-            )
+            write_fit_commands(f, "minimal_lipid")
 
             # Clean up temporary files
             f.write(
