@@ -34,3 +34,13 @@ def test_explicit_work_dir_wins(monkeypatch, tmp_path):
         ["backup_database.py", "--server", "staging", "--work-dir", str(tmp_path)],
     )
     assert backup_database.get_args().work_dir == str(tmp_path)
+
+
+def test_two_replicas_are_required_by_default(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["backup_database.py"])
+    assert backup_database.get_args().single_replica_ok is False
+
+
+def test_single_replica_ok_is_opt_in(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["backup_database.py", "--single-replica-ok"])
+    assert backup_database.get_args().single_replica_ok is True

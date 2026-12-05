@@ -47,6 +47,10 @@ WHAT IS FIXED HERE
    out short of a replica, the run forces one and verifies it -- and still
    exits non-zero, because this check is the only thing that notices when
    CyVerse's replication stops, and that stall reaches simulation data too.
+   --single-replica-ok accepts one good replica instead: no wait, no forced
+   copy. That is for while CyVerse copies to TACC by hand once a week (from
+   2026-11-18, until their IRODS upgrade) and asked for less replication load;
+   the Swift copy is the second copy meanwhile.
 
 4. The upload time is recorded in metadata we control. The catalog's own
    timestamps proved untrustworthy: on 2026-08-05 `gocmd ls` showed
@@ -235,6 +239,7 @@ class Args(NamedTuple):
     no_archive: bool
     put_timeout: int
     force_replica: bool
+    single_replica_ok: bool
     keep_local: bool
     verify_only: bool
     dry_run: bool
@@ -317,6 +322,13 @@ def get_args() -> Args:
     )
 
     parser.add_argument(
+        "--single-replica-ok",
+        help="Accept one good IRODS replica: do not wait for the taccRes copy "
+        "or force it (for while CyVerse replicates to TACC weekly)",
+        action="store_true",
+    )
+
+    parser.add_argument(
         "--no-irods",
         help="Skip the IRODS copy (its writes go down; Swift's do not)",
         action="store_true",
@@ -364,6 +376,7 @@ def get_args() -> Args:
         no_archive=args.no_archive,
         put_timeout=args.put_timeout,
         force_replica=not args.no_force_replica,
+        single_replica_ok=args.single_replica_ok,
         keep_local=args.keep_local,
         verify_only=args.verify_only,
         dry_run=args.dry_run,
@@ -578,7 +591,8 @@ def put_to_irods(local: str, collection: str, timeout: int, status) -> None:
 
 
 # --------------------------------------------------
-def wait_for_replicas(session, path: str, status):
+def wait_for_replicas(session, path: str, status,
+                      want: int = EXPECTED_REPLICAS):
     """Poll until every replica exists and is good, or the wait runs out
 
     Returns the object either way -- a timeout is not raised here, because the
@@ -589,7 +603,7 @@ def wait_for_replicas(session, path: str, status):
     deadline = time.monotonic() + REPLICA_WAIT_SECONDS
     while True:
         obj = session.data_objects.get(path)
-        settled = len(obj.replicas) >= EXPECTED_REPLICAS and all(
+        settled = len(obj.replicas) >= want and all(
             int(r.status) == 1 for r in obj.replicas
         )
         if settled or time.monotonic() >= deadline:
@@ -597,14 +611,15 @@ def wait_for_replicas(session, path: str, status):
 
         status(
             f"{os.path.basename(path)}: {len(obj.replicas)} of "
-            f"{EXPECTED_REPLICAS} replica(s) so far, waiting"
+            f"{want} replica(s) so far, waiting"
         )
         time.sleep(REPLICA_POLL_SECONDS)
 
 
 # --------------------------------------------------
 def check_replicas(session, path: str, expected_size: int, expected_md5: str,
-                   status, force: bool = True) -> Tuple[List[str], bool]:
+                   status, force: bool = True,
+                   want: int = EXPECTED_REPLICAS) -> Tuple[List[str], bool]:
     """Return complaints about the stored object (empty means good), and
     whether a missing replica had to be forced onto REPLICA_RESOURCE
 
@@ -621,13 +636,13 @@ def check_replicas(session, path: str, expected_size: int, expected_md5: str,
     a 0-byte replica.
     """
 
-    obj = wait_for_replicas(session, path, status)
+    obj = wait_for_replicas(session, path, status, want)
     problems = []
     forced = False
 
     # Only a replica that is missing outright. A bad or stale one on taccRes is
     # a different failure, and replicating onto it is not a known fix.
-    if (force and len(obj.replicas) < EXPECTED_REPLICAS
+    if (force and len(obj.replicas) < want
             and not any(REPLICA_RESOURCE in (r.resc_hier or "")
                         for r in obj.replicas)):
         status(
@@ -648,12 +663,12 @@ def check_replicas(session, path: str, expected_size: int, expected_md5: str,
     if obj.size != expected_size:
         problems.append(f"object size {obj.size:,} != local {expected_size:,}")
 
-    if len(obj.replicas) < EXPECTED_REPLICAS:
+    if len(obj.replicas) < want:
         problems.append(
             f"only {len(obj.replicas)} replica(s) after "
             f"{REPLICA_WAIT_SECONDS}s"
             + (" and a forced replica" if forced else "")
-            + f", expected {EXPECTED_REPLICAS}"
+            + f", expected {want}"
         )
 
     for repl in obj.replicas:
@@ -1032,7 +1047,9 @@ def main() -> None:
                         put_to_irods(path, args.collection, args.put_timeout, status)
                         found, was_forced = check_replicas(
                             session, remote, size, expected_md5, status,
-                            force=args.force_replica)
+                            force=args.force_replica,
+                            want=1 if args.single_replica_ok
+                            else EXPECTED_REPLICAS)
                         problems += [f"{name}: {p}" for p in found]
                         if was_forced:
                             forced.append(name)

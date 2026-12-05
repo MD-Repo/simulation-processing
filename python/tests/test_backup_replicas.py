@@ -113,3 +113,21 @@ def test_lone_replica_already_on_taccres_is_not_forced():
     assert not forced
     assert s.data_objects.replicate_calls == []
     assert problems == ["only 1 replica(s) after 0s, expected 2"]
+
+
+def test_single_replica_ok_neither_waits_nor_forces():
+    s = session([PRIMARY], on_replicate=add_tacc)
+    assert check_replicas(s, PATH, SIZE, MD5, quiet, want=1) == ([], False)
+    assert s.data_objects.replicate_calls == []
+
+
+def test_single_replica_ok_still_checks_the_md5():
+    s = session([PRIMARY])
+    problems, _ = check_replicas(s, PATH, SIZE, "0" * 32, quiet, want=1)
+    assert problems == [f"replica 0 on ds10 md5 {MD5} != local {'0' * 32}"]
+
+
+def test_single_replica_ok_still_needs_one():
+    s = session([])
+    problems, _ = check_replicas(s, PATH, SIZE, MD5, quiet, want=1, force=False)
+    assert problems == ["only 0 replica(s) after 0s, expected 1"]
