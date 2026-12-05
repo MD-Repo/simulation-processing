@@ -34,3 +34,13 @@ def test_explicit_work_dir_wins(monkeypatch, tmp_path):
         ["backup_database.py", "--server", "staging", "--work-dir", str(tmp_path)],
     )
     assert backup_database.get_args().work_dir == str(tmp_path)
+
+
+def test_forced_replica_fails_the_run_by_default(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["backup_database.py"])
+    assert backup_database.get_args().forced_replica_ok is False
+
+
+def test_forced_replica_ok_is_opt_in(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["backup_database.py", "--forced-replica-ok"])
+    assert backup_database.get_args().forced_replica_ok is True

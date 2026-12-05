@@ -47,6 +47,8 @@ WHAT IS FIXED HERE
    out short of a replica, the run forces one and verifies it -- and still
    exits non-zero, because this check is the only thing that notices when
    CyVerse's replication stops, and that stall reaches simulation data too.
+   --forced-replica-ok turns that one case into exit 0 (still logged) for
+   while CyVerse replicates to TACC weekly and a forced replica is routine.
 
 4. The upload time is recorded in metadata we control. The catalog's own
    timestamps proved untrustworthy: on 2026-08-05 `gocmd ls` showed
@@ -235,6 +237,7 @@ class Args(NamedTuple):
     no_archive: bool
     put_timeout: int
     force_replica: bool
+    forced_replica_ok: bool
     keep_local: bool
     verify_only: bool
     dry_run: bool
@@ -317,6 +320,13 @@ def get_args() -> Args:
     )
 
     parser.add_argument(
+        "--forced-replica-ok",
+        help="Exit 0 when the only problem is a replica that had to be forced "
+        "(it is still logged). For while CyVerse replicates to TACC weekly",
+        action="store_true",
+    )
+
+    parser.add_argument(
         "--no-irods",
         help="Skip the IRODS copy (its writes go down; Swift's do not)",
         action="store_true",
@@ -364,6 +374,7 @@ def get_args() -> Args:
         no_archive=args.no_archive,
         put_timeout=args.put_timeout,
         force_replica=not args.no_force_replica,
+        forced_replica_ok=args.forced_replica_ok,
         keep_local=args.keep_local,
         verify_only=args.verify_only,
         dry_run=args.dry_run,
@@ -1054,7 +1065,10 @@ def main() -> None:
                         f"lack a corral4 copy"
                     )
                     status(f"IRODS REPLICAS FORCED: {detail}")
-                    failures.append(f"IRODS replication: {detail}")
+                    # Opt-in only: with CyVerse replicating weekly, this fired
+                    # every night from 2026-12-01 on and buried real failures.
+                    if not args.forced_replica_ok:
+                        failures.append(f"IRODS replication: {detail}")
             except Exception as e:
                 detail = describe_exc(e)
                 status(f"IRODS FAILED: {detail}")
