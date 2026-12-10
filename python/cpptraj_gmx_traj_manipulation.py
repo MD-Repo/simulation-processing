@@ -19,6 +19,7 @@ import struct
 import warnings
 import subprocess
 import parmed as pmd
+import submitted_mmcif
 from subprocess import getstatusoutput
 from typing import NamedTuple
 
@@ -33,7 +34,11 @@ def get_args():
         description="Convert Amber/NAMD/CHARMM/GROMACS files to GROMACS format"
     )
     parser.add_argument("-t", "--top", required=True, help="Topology file")
-    parser.add_argument("-c", "--coord", help="Coordinate file (PDB/CRD)")
+    parser.add_argument(
+        "-c",
+        "--coord",
+        help="Coordinate file (PDB/CRD/GRO, or mmCIF: .cif/.mmcif, maybe .gz)",
+    )
     parser.add_argument("-f", "--traj", help="Trajectory file (NC/DCD/XTC)")
     parser.add_argument("-r", "--tpr", help="TPR file")
     parser.add_argument("-g", "--gmx", help="GMX exe")
@@ -175,13 +180,54 @@ def find_matching_struct_for_top(base_files: list[str], ext: str):
 
 
 # --------------------------------------------------
+def prepare_coordinates(coordinate_file, fmt, outdir):
+    """The coordinate file every path below can read; an mmCIF is converted.
+
+    A PDB, GRO or CRD is returned as it is. A submitted mmCIF (mdrepo-rs#141
+    part 1) is decompressed and given the auth_* columns ParmEd reads names
+    from (see submitted_mmcif), which is all cpptraj and ParmEd need on the
+    AMBER and NAMD paths. GROMACS cannot read an mmCIF at all -- not grompp,
+    not editconf -- so on that path it becomes a .gro, which grompp takes as
+    -c and write_gromacs_bash copies to full.gro, exactly as it would a
+    submitted .gro. A .gro holds every coordinate a PDB cannot (nm, 8.3f, to
+    9999.999 nm), which is the point of accepting the mmCIF.
+
+    Raises ValueError when the mmCIF cannot be used: it names the file, and
+    failing here is better than every path below failing in its own way.
+    """
+
+    if not submitted_mmcif.is_mmcif(coordinate_file):
+        return coordinate_file
+
+    prepared, added = submitted_mmcif.prepare(coordinate_file, outdir)
+    if added:
+        verbose(
+            f"{os.path.basename(coordinate_file)}: filled "
+            + ", ".join(added)
+            + " for ParmEd"
+        )
+    if fmt != "gromacs":
+        return prepared
+
+    gro = os.path.join(outdir, "submitted_structure.gro")
+    save_gro(pmd.load_file(prepared), gro)
+    verbose(
+        f"Wrote {os.path.basename(gro)} from {os.path.basename(coordinate_file)}"
+    )
+    return gro
+
+
+# --------------------------------------------------
 def main():
     """LFG"""
 
     args = get_args()
     fmt = detect_format(args.top, args.tpr)
     topology_file = args.top
-    coordinate_file = args.coord
+    try:
+        coordinate_file = prepare_coordinates(args.coord, fmt, args.outdir)
+    except Exception as e:
+        sys.exit(f"Cannot use the structure file {args.coord}: {e}")
     trajectory_file = args.traj
     tpr_file = args.tpr
 
