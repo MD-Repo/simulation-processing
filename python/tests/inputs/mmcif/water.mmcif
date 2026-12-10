@@ -1,0 +1,31 @@
+data_water
+#
+_cell.length_a 32.000
+_cell.length_b 32.000
+_cell.length_c 32.000
+_cell.angle_alpha 90.00
+_cell.angle_beta 90.00
+_cell.angle_gamma 90.00
+#
+loop_
+_atom_site.group_PDB
+_atom_site.id
+_atom_site.type_symbol
+_atom_site.label_atom_id
+_atom_site.label_comp_id
+_atom_site.label_asym_id
+_atom_site.label_entity_id
+_atom_site.label_seq_id
+_atom_site.Cartn_x
+_atom_site.Cartn_y
+_atom_site.Cartn_z
+HETATM 1 O OW SOL B 2 . 2.300 6.280 1.130
+HETATM 2 H HW1 SOL B 2 . 1.370 6.260 1.500
+HETATM 3 H HW2 SOL B 2 . 2.310 5.890 0.210
+HETATM 4 O OW SOL B 2 . 2.250 2.750 9.960
+HETATM 5 H HW1 SOL B 2 . 2.600 2.580 10.880
+HETATM 6 H HW2 SOL B 2 . 1.370 2.300 9.790
+HETATM 7 O OW SOL B 2 . 0.190 3.680 6.470
+HETATM 8 H HW1 SOL B 2 . -0.630 4.110 6.860
+HETATM 9 H HW2 SOL B 2 . 0.090 3.550 5.490
+#
