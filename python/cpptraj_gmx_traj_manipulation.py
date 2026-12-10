@@ -199,13 +199,10 @@ def prepare_coordinates(coordinate_file, fmt, outdir):
     if not submitted_mmcif.is_mmcif(coordinate_file):
         return coordinate_file
 
-    prepared, added = submitted_mmcif.prepare(coordinate_file, outdir)
-    if added:
-        verbose(
-            f"{os.path.basename(coordinate_file)}: filled "
-            + ", ".join(added)
-            + " for ParmEd"
-        )
+    prepared, added, notes = submitted_mmcif.prepare(coordinate_file, outdir)
+    changes = notes + (["filled " + ", ".join(added) + " for ParmEd"] if added else [])
+    if changes:
+        verbose(f"{os.path.basename(coordinate_file)}: " + "; ".join(changes))
     if fmt != "gromacs":
         return prepared
 
