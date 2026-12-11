@@ -26,9 +26,29 @@ import gzip
 import os
 
 from parmed.formats.pdbx import PdbxReader, PdbxWriter
+from parmed.formats.pdbx.PdbxContainers import DataContainer
 
 MMCIF_SUFFIXES = (".cif", ".mmcif", ".cif.gz", ".mmcif.gz")
 PREPARED_NAME = "submitted_structure.mmcif"
+
+# The categories written to the prepared file: what ParmEd and cpptraj read
+# of a structure. The rest (citations, chemistry, NMR details) is not
+# coordinates, and ParmEd's PdbxWriter cannot write every value back: it
+# leaves `#...` unquoted (then read as a comment), drops a leading `;` in a
+# loop, and writes `loop_`/`data_...` bare. PDB 5UKZ's
+# `_pdbx_audit_support.grant_number '#2016-PR-191869'` made the prepared
+# file unreadable ("Missing data for item"). Writing only these keeps such
+# values out; prepare() reads its file back in case the atoms hold one.
+KEPT_CATEGORIES = ("atom_site", "cell", "symmetry")
+
+CELL_ITEMS = (
+    "length_a",
+    "length_b",
+    "length_c",
+    "angle_alpha",
+    "angle_beta",
+    "angle_gamma",
+)
 
 # auth_* column <- the label_* column it is filled from
 AUTH_FROM_LABEL = (
@@ -228,9 +248,10 @@ def fill_number_columns(table):
 def prepare(path, outdir):
     """Write a copy of the mmCIF `path` that cpptraj and ParmEd both read.
 
-    Decompressed, first data block only, with the `auth_*` and number
-    columns ParmEd needs. Returns (prepared path, list of the columns that
-    were added or filled in).
+    Decompressed; first data block, first model, and KEPT_CATEGORIES only;
+    with the `auth_*` and number columns ParmEd needs, and no `_cell` that
+    is not numbers. Returns (prepared path, list of the columns that were
+    added or filled in, list of other changes as short notes).
     Raises ValueError naming the file when it is not a usable mmCIF.
     """
 
@@ -253,10 +274,80 @@ def prepare(path, outdir):
     try:
         table = atom_site(blocks[0])
         added = fill_auth_columns(table) + fill_number_columns(table)
+        # after the fill: a "?" model number is model 1 by then
+        notes = first_model_only(table)
     except ValueError as e:
         raise ValueError(f"{name}: {e}") from e
+    notes += drop_unusable_cell(blocks[0])
+
+    kept = DataContainer(blocks[0].getName())
+    for category in KEPT_CATEGORIES:
+        obj = blocks[0].getObj(category)
+        if obj is not None:
+            kept.append(obj)
 
     out = os.path.join(outdir, PREPARED_NAME)
     with open(out, "w") as fh:
-        PdbxWriter(fh).write(blocks[:1])
-    return out, added
+        PdbxWriter(fh).write([kept])
+    try:
+        back = read_blocks(out)
+        rows = back[0].getObj("atom_site").getRowCount()
+    except Exception as e:
+        rows, why = None, e
+    else:
+        why = f"{rows} atoms read back, {table.getRowCount()} written"
+    if rows != table.getRowCount():
+        os.remove(out)
+        raise ValueError(
+            f"{name}: its atoms could not be written in a form ParmEd reads "
+            f"({why}); a value in _atom_site may start with # or ;, or be "
+            "loop_ or data_..."
+        )
+    return out, added, notes
+
+
+# --------------------------------------------------
+def first_model_only(table):
+    """Keep the rows of the first model only, as validate checks it.
+
+    An NMR entry holds 10-20 models, and ParmEd reads every one as a frame;
+    when the models do not hold the same atoms (1ENW, 1MZI and 10 more of
+    2,586 PDB entries checked 2026-12-10) it refuses the file with "All
+    frames must have same number of atoms". The structure file is one
+    conformation; the trajectory holds the rest. Returns a note when rows
+    were dropped.
+    """
+
+    if not table.hasAttribute("pdbx_PDB_model_num"):
+        return []
+    i = table.getAttributeIndex("pdbx_PDB_model_num")
+    rows = table.getRowList()
+    first = rows[0][i]
+    kept = [row for row in rows if row[i] == first]
+    if len(kept) == len(rows):
+        return []
+    models = len({row[i] for row in rows})
+    rows[:] = kept
+    return [f"kept model {first} of {models}"]
+
+
+# --------------------------------------------------
+def drop_unusable_cell(block):
+    """Remove a `_cell` whose six values are not all numbers.
+
+    An NMR entry has `_cell.length_a ?` (no crystal), and ParmEd reads the
+    cell with float() and no fallback, so the whole file failed (1I4V and
+    5 more of 2,586). Without a cell the structure has no box, which every
+    path already handles. Returns a note when it was removed.
+    """
+
+    cell = block.getObj("cell")
+    if cell is None:
+        return []
+    try:
+        for item in CELL_ITEMS:
+            float(cell.getValue(item, 0))
+    except Exception:
+        block.remove("cell")
+        return ["no _cell: its values are not numbers"]
+    return []

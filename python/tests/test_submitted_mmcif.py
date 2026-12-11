@@ -159,7 +159,7 @@ def test_a_non_integer_seq_is_treated_as_no_value():
 
 # --- prepare ----------------------------------------------------------------
 def test_a_file_with_auth_columns_gains_nothing(tmp_path):
-    out, added = m.prepare(CA_CIF, str(tmp_path))
+    out, added, _ = m.prepare(CA_CIF, str(tmp_path))
     assert added == []
     assert out == str(tmp_path / m.PREPARED_NAME)
     assert len(pmd.load_file(out).atoms) == 94
@@ -173,7 +173,7 @@ def test_label_only_parmed_cannot_read_it_as_is():
 
 
 def test_label_only_is_filled_and_reads_like_the_pdb(tmp_path):
-    out, added = m.prepare(CA_LABEL, str(tmp_path))
+    out, added, _ = m.prepare(CA_LABEL, str(tmp_path))
     assert added == [
         "auth_atom_id",
         "auth_comp_id",
@@ -195,8 +195,8 @@ def test_gzipped_gives_the_same_file(tmp_path):
     b = tmp_path / "b"
     a.mkdir()
     b.mkdir()
-    plain, _ = m.prepare(CA_LABEL, str(a))
-    zipped, _ = m.prepare(gz(CA_LABEL, tmp_path / "x.mmcif.gz"), str(b))
+    plain, _, _ = m.prepare(CA_LABEL, str(a))
+    zipped, _, _ = m.prepare(gz(CA_LABEL, tmp_path / "x.mmcif.gz"), str(b))
     assert open(plain).read() == open(zipped).read()
 
 
@@ -207,7 +207,7 @@ def test_the_submitted_file_is_not_changed(tmp_path):
 
 
 def test_water_needs_every_number_column(tmp_path):
-    out, added = m.prepare(WATER_CIF, str(tmp_path))
+    out, added, _ = m.prepare(WATER_CIF, str(tmp_path))
     assert added == [
         "auth_atom_id",
         "auth_comp_id",
@@ -235,7 +235,7 @@ def test_question_marks_in_number_columns_are_replaced(tmp_path):
             ],
         ),
     )
-    out, added = m.prepare(path, str(tmp_path))
+    out, added, _ = m.prepare(path, str(tmp_path))
     assert "occupancy" in added and "id" in added
     s = pmd.load_file(out)
     assert [a.occupancy for a in s.atoms] == [1.0, 0.5]
@@ -250,7 +250,7 @@ def test_a_missing_id_column_is_numbered(tmp_path):
             cols, ["ATOM C CA ALA A 1 1 2 3", "ATOM C CB ALA A 1 2 3 4"]
         ),
     )
-    out, added = m.prepare(path, str(tmp_path))
+    out, added, _ = m.prepare(path, str(tmp_path))
     assert "id" in added
     assert [a.number for a in pmd.load_file(out).atoms] == [1, 2]
 
@@ -263,7 +263,7 @@ def test_a_primed_name_survives_quoting(tmp_path):
             ['ATOM 1 O "O5\'" A A 1 1 2 3', 'ATOM 2 C "C5\'" A A 1 2 3 4'],
         ),
     )
-    out, _ = m.prepare(path, str(tmp_path))
+    out, _, _ = m.prepare(path, str(tmp_path))
     assert [a.name for a in pmd.load_file(out).atoms] == ["O5'", "C5'"]
 
 
@@ -273,7 +273,7 @@ def test_long_names_are_kept(tmp_path):
         tmp_path / "long.cif",
         atom_site_text(LABEL_COLS, ["HETATM 1 C C12AB POPCX L . 1 2 3"]),
     )
-    out, _ = m.prepare(path, str(tmp_path))
+    out, _, _ = m.prepare(path, str(tmp_path))
     s = pmd.load_file(out)
     assert s.atoms[0].name == "C12AB"
     assert s.residues[0].name == "POPCX"
@@ -287,7 +287,7 @@ def test_big_coordinates_are_kept(tmp_path):
             LABEL_COLS, ["ATOM 1 C CA ALA A 1 12345.678 -9999.5 0"]
         ),
     )
-    out, _ = m.prepare(path, str(tmp_path))
+    out, _, _ = m.prepare(path, str(tmp_path))
     np.testing.assert_allclose(
         pmd.load_file(out).coordinates[0], [12345.678, -9999.5, 0.0]
     )
@@ -301,7 +301,7 @@ def test_only_the_first_block_is_written(tmp_path):
         LABEL_COLS, ["ATOM 1 C CA GLY A 1 4 5 6"], "data_two\n"
     )
     path = write(tmp_path / "two.cif", one + two)
-    out, _ = m.prepare(path, str(tmp_path))
+    out, _, _ = m.prepare(path, str(tmp_path))
     text = open(out).read()
     assert "data_one" in text and "data_two" not in text
     assert pmd.load_file(out).residues[0].name == "ALA"
@@ -509,3 +509,219 @@ def test_gromacs_path_mmcif_matches_the_gro(tmp_path):
             # the submitted .gro is copied, title and all; ParmEd titles its own
             a, b = a.split(b"\n", 1)[1], b.split(b"\n", 1)[1]
         assert a == b, name
+
+
+# --- real PDB entries that failed before (2,586 checked 2026-12-10) --------
+#
+# inputs/mmcif/1IBO, 1P9F, 5UKZ .cif.gz: unchanged NMR entries from the PDB
+# archive (CC0), gzipped. Each failed in ParmEd after the first version of
+# this module, while validate accepted it:
+# - 1IBO: 20 models, and `_cell.length_a ?` (no crystal), which ParmEd
+#   reads with float();
+# - 1P9F: 20 models that do not hold the same atoms ("All frames must have
+#   same number of atoms");
+# - 5UKZ: `_pdbx_audit_support.grant_number '#2016-PR-191869'`, which
+#   ParmEd's PdbxWriter writes back unquoted, so the prepared file was
+#   unreadable.
+
+REAL = {
+    name: os.path.join(MM, f"{name}.cif.gz")
+    for name in ("1IBO", "1P9F", "5UKZ")
+}
+
+
+def first_model_rows(path):
+    """(model 1 row count, model count), read without ParmEd"""
+    with gzip.open(path, "rt") as fh:
+        rows = [
+            line.split() for line in fh if line.startswith(("ATOM", "HETATM"))
+        ]
+    models = [row[-1] for row in rows]
+    return models.count(models[0]), len(set(models))
+
+
+@pytest.mark.parametrize("name", sorted(REAL))
+def test_a_real_nmr_entry_loads_as_its_first_model(tmp_path, name):
+    out, _, notes = m.prepare(REAL[name], str(tmp_path))
+    first, models = first_model_rows(REAL[name])
+    assert models > 1
+    assert f"kept model 1 of {models}" in notes
+    s = pmd.load_file(out)
+    assert len(s.atoms) == first
+    assert s.coordinates.shape == (first, 3)  # one frame
+
+
+def test_a_cell_of_question_marks_is_dropped(tmp_path):
+    out, _, notes = m.prepare(REAL["1IBO"], str(tmp_path))
+    assert "no _cell: its values are not numbers" in notes
+    assert "_cell." not in open(out).read()
+    assert pmd.load_file(out).box is None
+
+
+def test_a_numeric_cell_is_kept(tmp_path):
+    # 1P9F's is the NMR placeholder 1.000 A cube: numbers, so kept as is
+    out, _, notes = m.prepare(REAL["1P9F"], str(tmp_path))
+    assert not any("_cell" in n for n in notes)
+    np.testing.assert_allclose(pmd.load_file(out).box[:3], [1.0, 1.0, 1.0])
+
+
+def test_parmeds_writer_breaks_a_hash_value():
+    """The ParmEd bug KEPT_CATEGORIES works around; if a ParmEd release
+    fixes it, this fails, and the note in submitted_mmcif can go."""
+    import io
+    from parmed.formats.pdbx import PdbxReader, PdbxWriter
+
+    blocks = m.read_blocks(REAL["5UKZ"])
+    support = blocks[0].getObj("pdbx_audit_support")
+    assert support.getValue("grant_number", 0) == "#2016-PR-191869"
+    buf = io.StringIO()
+    PdbxWriter(buf).write(blocks)
+    with pytest.raises(Exception, match="Missing data for item"):
+        PdbxReader(io.StringIO(buf.getvalue())).read([])
+
+
+def test_an_entry_with_a_hash_value_is_prepared(tmp_path):
+    out, _, _ = m.prepare(REAL["5UKZ"], str(tmp_path))
+    assert "2016-PR-191869" not in open(out).read()
+    assert len(pmd.load_file(out).atoms) == first_model_rows(REAL["5UKZ"])[0]
+
+
+def test_atoms_the_writer_cannot_write_are_refused(tmp_path):
+    path = write(
+        tmp_path / "w.cif",
+        atom_site_text(LABEL_COLS, ["ATOM 1 C '#1' ALA A 1 1 2 3"]),
+    )
+    with pytest.raises(
+        ValueError, match="w.cif: its atoms could not be written"
+    ):
+        m.prepare(path, str(tmp_path))
+    assert not (tmp_path / m.PREPARED_NAME).exists()
+
+
+def test_only_the_kept_categories_are_written(tmp_path):
+    out, _, _ = m.prepare(REAL["5UKZ"], str(tmp_path))
+    tags = {line.split(".")[0] for line in open(out) if line.startswith("_")}
+    assert tags <= {"_atom_site", "_cell", "_symmetry"}, tags
+    assert "_atom_site" in tags
+
+
+@needs_cpptraj
+@pytest.mark.parametrize("name", sorted(REAL))
+def test_cpptraj_reads_a_prepared_real_entry(tmp_path, name):
+    out, _, _ = m.prepare(REAL[name], str(tmp_path))
+    cin = tmp_path / "c.in"
+    cin.write_text(f"parm {out}\ntrajin {out}\nrun\n")
+    r = subprocess.run(
+        ["cpptraj", "-i", str(cin)], capture_output=True, text=True
+    )
+    assert "Read 1 frames" in r.stdout, r.stdout + r.stderr
+    first, _ = first_model_rows(REAL[name])
+    assert f"{first} atoms" in r.stdout
+
+
+# --- first_model_only and drop_unusable_cell --------------------------------
+def table_of(tmp_path, cols, rows):
+    path = write(tmp_path / "t.cif", atom_site_text(cols, rows))
+    return m.read_blocks(path)[0]
+
+
+def test_no_model_column_keeps_every_row(tmp_path):
+    block = table_of(tmp_path, LABEL_COLS, ["ATOM 1 C CA ALA A 1 1 2 3"] * 2)
+    table = block.getObj("atom_site")
+    assert m.first_model_only(table) == []
+    assert table.getRowCount() == 2
+
+
+def test_one_model_keeps_every_row(tmp_path):
+    cols = LABEL_COLS + ["pdbx_PDB_model_num"]
+    block = table_of(tmp_path, cols, ["ATOM 1 C CA ALA A 1 1 2 3 1"] * 3)
+    assert m.first_model_only(block.getObj("atom_site")) == []
+
+
+def test_the_first_model_need_not_be_1(tmp_path):
+    cols = LABEL_COLS + ["pdbx_PDB_model_num"]
+    rows = [
+        "ATOM 1 C CA ALA A 1 1 2 3 7",
+        "ATOM 2 C CB ALA A 1 1 2 3 7",
+        "ATOM 1 C CA ALA A 1 1 2 3 8",
+    ]
+    table = table_of(tmp_path, cols, rows).getObj("atom_site")
+    assert m.first_model_only(table) == ["kept model 7 of 2"]
+    assert table.getRowCount() == 2
+
+
+@pytest.mark.parametrize(
+    "cell, kept",
+    [
+        ("10 10 10 90 90 90", True),
+        ("10 10 10 90 90 ?", False),
+        ("? ? ? ? ? ?", False),
+        ("10 10 . 90 90 90", False),
+    ],
+)
+def test_a_cell_is_kept_only_when_all_six_are_numbers(tmp_path, cell, kept):
+    values = cell.split()
+    head = "data_t\n" + "".join(
+        f"_cell.{item} {value}\n" for item, value in zip(m.CELL_ITEMS, values)
+    )
+    path = write(
+        tmp_path / "c.cif",
+        head + atom_site_text(LABEL_COLS, ["ATOM 1 C CA ALA A 1 1 2 3"], ""),
+    )
+    block = m.read_blocks(path)[0]
+    notes = m.drop_unusable_cell(block)
+    assert (block.getObj("cell") is not None) == kept
+    assert (notes == []) == kept
+
+
+def test_a_cell_missing_an_item_is_dropped(tmp_path):
+    path = write(
+        tmp_path / "c.cif",
+        "data_t\n_cell.length_a 10\n"
+        + atom_site_text(LABEL_COLS, ["ATOM 1 C CA ALA A 1 1 2 3"], ""),
+    )
+    block = m.read_blocks(path)[0]
+    assert m.drop_unusable_cell(block) != []
+    assert block.getObj("cell") is None
+
+
+# --- branches the first version left untested ---------------------------------
+def test_some_auth_columns_present_only_the_missing_are_filled(tmp_path):
+    cols = LABEL_COLS + ["auth_atom_id"]
+    path = write(
+        tmp_path / "p.cif",
+        atom_site_text(cols, ["ATOM 1 C XX ALA A 5 1 2 3 CA"]),
+    )
+    out, added, _ = m.prepare(path, str(tmp_path))
+    assert "auth_atom_id" not in added and "auth_comp_id" in added
+    s = pmd.load_file(out)
+    assert s.atoms[0].name == "CA"  # the file's own auth_atom_id wins
+    assert s.residues[0].number == 5
+
+
+def test_an_empty_atom_site_is_refused(tmp_path):
+    path = write(tmp_path / "e.cif", atom_site_text(LABEL_COLS, []))
+    with pytest.raises(ValueError, match="e.cif: _atom_site has no atoms"):
+        m.prepare(path, str(tmp_path))
+
+
+def test_a_gzipped_small_molecule_cif_is_called_that(tmp_path):
+    src = write(
+        tmp_path / "s.cif",
+        "data_x\nloop_\n_atom_site_label\n_atom_site_fract_x\nC1 0.1\n",
+    )
+    path = gz(src, tmp_path / "s.cif.gz")
+    with pytest.raises(ValueError, match="small-molecule CIF"):
+        m.prepare(path, str(tmp_path))
+
+
+@needs_cpptraj
+@needs_gmx
+def test_gromacs_path_reads_a_gzipped_mmcif(tmp_path):
+    for name in ("water.top", "water.xtc"):
+        shutil.copy(os.path.join(MM, name), tmp_path)
+    gz(WATER_CIF, tmp_path / "water.mmcif.gz")
+    r = run_script(tmp_path, "water.top", "water.xtc", "water.mmcif.gz")
+    assert r.returncode == 0, r.stderr
+    assert (tmp_path / "out" / "generated.tpr").is_file()
+    assert (tmp_path / "out" / "full.xtc").is_file()
