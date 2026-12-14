@@ -9,9 +9,10 @@ their columns. The fix is to take each atom's identity from the topology and
 its coordinates from frame 1 of full.xtc, never from the PDB.
 
 This module writes the first half: one row per atom of full.xtc (and of
-minimal.xtc and minimal_lipid.xtc), in their order, from the ParmEd structure
-the processing script already loads. Nothing reads the table yet. Each table
-is checked against the PDB cpptraj wrote for the same atoms, so that a
+minimal.xtc and minimal_lipid.xtc), in their order, from the topology the
+processing script reads: ParmEd for a prmtop or psf, MDAnalysis for a GROMACS
+.tpr. Nothing reads the table yet. Each table
+is checked against the PDB cpptraj or gmx wrote for the same atoms, so that a
 difference in count, order or names shows up in the log before anything
 depends on the table.
 
@@ -28,9 +29,11 @@ line and one line per atom:
   residue_index  1-based running residue count over the table; tells apart
                  two residues that share a number
   chain          the topology's chain ID, often empty
-  segid          the topology's segment ID (CHARMM), often empty
-  molecule       1-based connected component over the topology's bonds,
-                 numbered in order of each molecule's first atom
+  segid          the topology's segment ID (CHARMM), often empty; always
+                 empty from a .tpr, which has none
+  molecule       1-based, numbered in order of each molecule's first atom:
+                 the .tpr's own molecules, else connected components over
+                 the topology's bonds
   element        element symbol, empty for a virtual site or when unknown
   formal_charge  integer; nonzero only for a single-atom ion
   charge         partial charge from the topology, e
@@ -39,12 +42,14 @@ line and one line per atom:
 Elements come from the topology's masses and bonds (psf_elements, which
 undoes hydrogen mass repartitioning). When those cannot settle an element
 (a coarse-grained bead, say), every element comes from the atomic numbers
-an Amber prmtop states ("parmed"), or, without them, every element is left
-empty ("none"); the second comment line says which, and why. ParmEd's own
+the topology states, an Amber prmtop's ATOMIC_NUMBER or a .tpr's
+("topology"), or, without them, every element is left empty ("none"); the
+second comment line says which, and why. ParmEd's own
 guess from the mass is never used: it makes a 131.19 Da bead xenon.
 """
 
 import os
+import re
 from typing import NamedTuple, Optional
 
 import parmed as pmd
@@ -91,15 +96,34 @@ class AtomRow(NamedTuple):
 
 class Table(NamedTuple):
     rows: list[AtomRow]
-    elements: str  # where the elements came from: "mass", "parmed" or "none"
+    elements: (
+        str  # where the elements came from: "mass", "topology" or "none"
+    )
     note: str  # why not "mass", else ""
 
 
+class Topology(NamedTuple):
+    """What the table needs from a topology, one entry per atom (bonds and
+    molecules aside), whichever library read it."""
+
+    names: list[str]
+    resnames: list[str]
+    resnums: list[int]
+    icodes: list[str]
+    residues: list[int]  # 0-based running residue index
+    chains: list[str]
+    segids: list[str]
+    charges: list[float]
+    masses: list[float]
+    bonds: list[tuple[int, int]]  # 0-based atom pairs
+    molecules: Optional[list[int]]  # None: connected components of `bonds`
+    stated_elements: Optional[list[str]]  # None: the topology states none
+
+
 # --------------------------------------------------
-def molecules(structure) -> list[int]:
-    """Each atom's molecule: 1-based connected component over the bonds,
-    numbered in order of the component's first atom."""
-    n = len(structure.atoms)
+def components(n: int, bonds) -> list[int]:
+    """Each of `n` atoms' molecule: 1-based connected component over the
+    0-based `bonds`, numbered in order of the component's first atom."""
     parent = list(range(n))
 
     def find(i):
@@ -108,19 +132,30 @@ def molecules(structure) -> list[int]:
             i = parent[i]
         return i
 
-    for bond in structure.bonds:
-        a, b = find(bond.atom1.idx), find(bond.atom2.idx)
+    for i, j in bonds:
+        a, b = find(i), find(j)
         if a != b:
             parent[max(a, b)] = min(a, b)
+    return renumber([find(i) for i in range(n)])
 
-    number: dict[int, int] = {}
+
+def renumber(keys) -> list[int]:
+    """1-based numbers for `keys`, in order of each key's first appearance."""
+    number: dict = {}
     out = []
-    for i in range(n):
-        root = find(i)
-        if root not in number:
-            number[root] = len(number) + 1
-        out.append(number[root])
+    for k in keys:
+        if k not in number:
+            number[k] = len(number) + 1
+        out.append(number[k])
     return out
+
+
+def molecules(structure) -> list[int]:
+    """A ParmEd structure's molecules (see `components`)."""
+    return components(
+        len(structure.atoms),
+        [(b.atom1.idx, b.atom2.idx) for b in structure.bonds],
+    )
 
 
 def parmed_element(atom) -> str:
@@ -130,31 +165,6 @@ def parmed_element(atom) -> str:
         return ""
     symbol = pmd.periodic_table.Element[z]
     return "" if symbol in ("EP", "LP") else symbol
-
-
-def settle(structure) -> tuple[list[str], list[int], str, str]:
-    """Elements and formal charges for every atom, and where they came from."""
-    atoms = structure.atoms
-    t = PSFAtoms(
-        residue=[str(a.residue.idx) for a in atoms],
-        name=[a.name for a in atoms],
-        charge=[float(a.charge) for a in atoms],
-        mass=[float(a.mass) for a in atoms],
-        bonds=[(b.atom1.idx, b.atom2.idx) for b in structure.bonds],
-    )
-    try:
-        elements, formal, _, _ = settle_elements(t)
-        return elements, formal, "mass", ""
-    except ElementError as e:
-        note = str(e)
-    if states_atomic_numbers(structure):
-        return (
-            [parmed_element(a) for a in atoms],
-            [0] * len(atoms),
-            "parmed",
-            note,
-        )
-    return [""] * len(atoms), [0] * len(atoms), "none", note
 
 
 def states_atomic_numbers(structure) -> bool:
@@ -167,50 +177,201 @@ def states_atomic_numbers(structure) -> bool:
     return all(z > 0 for z in data["ATOMIC_NUMBER"])
 
 
-def full_table(structure) -> Table:
-    """One row per atom of `structure`, in its order."""
-    elements, formal, source, note = settle(structure)
-    mol = molecules(structure)
-    rows = []
-    for i, a in enumerate(structure.atoms):
-        r = a.residue
-        rows.append(
-            AtomRow(
-                index=i + 1,
-                full_index=i + 1,
-                name=a.name,
-                resname=r.name,
-                resnum=int(r.number),
-                icode=(r.insertion_code or "").strip(),
-                residue_index=r.idx + 1,
-                chain=(r.chain or "").strip(),
-                segid=(getattr(r, "segid", "") or "").strip(),
-                molecule=mol[i],
-                element=elements[i],
-                formal_charge=formal[i],
-                charge=float(a.charge),
-                mass=float(a.mass),
+def from_parmed(structure) -> Topology:
+    """A ParmEd structure (prmtop, psf) as a Topology."""
+    atoms = structure.atoms
+    stated = (
+        [parmed_element(a) for a in atoms]
+        if states_atomic_numbers(structure)
+        else None
+    )
+    return Topology(
+        names=[a.name for a in atoms],
+        resnames=[a.residue.name for a in atoms],
+        resnums=[int(a.residue.number) for a in atoms],
+        icodes=[(a.residue.insertion_code or "").strip() for a in atoms],
+        residues=[a.residue.idx for a in atoms],
+        chains=[(a.residue.chain or "").strip() for a in atoms],
+        segids=[
+            (getattr(a.residue, "segid", "") or "").strip() for a in atoms
+        ],
+        charges=[float(a.charge) for a in atoms],
+        masses=[float(a.mass) for a in atoms],
+        bonds=[(b.atom1.idx, b.atom2.idx) for b in structure.bonds],
+        molecules=None,
+        stated_elements=stated,
+    )
+
+
+def _text(values, n) -> list[str]:
+    return (
+        [str(v).strip() for v in values] if values is not None else [""] * n
+    )
+
+
+CHAIN_MOLTYPE = re.compile(r"_chain_([A-Za-z0-9])$")
+
+
+def chain_of_moltype(moltype: str) -> str:
+    """The chain ID pdb2gmx puts in a molecule type's name (Protein_chain_A,
+    DNA_chain_B, Ion_chain_C, ...), else empty. MDAnalysis's chainIDs take
+    any other molecule type's whole name ("SOL") as the chain."""
+    m = CHAIN_MOLTYPE.search(moltype)
+    return m.group(1) if m else ""
+
+
+def from_universe(u) -> Topology:
+    """An MDAnalysis Universe read from a GROMACS .tpr as a Topology.
+
+    A .tpr has no segment IDs (MDAnalysis makes up seg_0_Protein_chain_A
+    from the molecule type), so segid is left empty. Molecules are the
+    .tpr's own (molnums): a rigid water is held by SETTLE, not bonds, so
+    connected components would split it into three. Elements the .tpr
+    states come from its atomic numbers; an atom with none (a virtual site,
+    a coarse-grained bead) has an empty one."""
+    a = u.atoms
+    n = len(a)
+    # chains: from the molecule type's name (chain_of_moltype)
+
+    def attr(name):
+        return getattr(a, name) if hasattr(a, name) else None
+
+    try:
+        bonds = [(int(i), int(j)) for i, j in u.bonds.indices]
+    except Exception:
+        bonds = []
+    molnums = attr("molnums")
+    elements = attr("elements")
+    stated = None
+    if elements is not None:
+        stated = [
+            (
+                ""
+                if not str(e).strip()
+                or str(e).strip().upper() in ("X", "DUMMY")
+                else str(e).strip().capitalize()
             )
+            for e in elements
+        ]
+        if not any(stated):
+            stated = None
+    icodes = attr("icodes")
+    return Topology(
+        names=_text(a.names, n),
+        resnames=_text(a.resnames, n),
+        resnums=[int(r) for r in a.resids],
+        icodes=_text(icodes, n),
+        residues=[int(r) for r in a.resindices],
+        chains=[chain_of_moltype(m) for m in _text(attr("moltypes"), n)],
+        segids=[""] * n,
+        charges=[float(q) for q in a.charges],
+        masses=[float(m) for m in a.masses],
+        bonds=bonds,
+        molecules=(
+            renumber(int(m) for m in molnums) if molnums is not None else None
+        ),
+        stated_elements=stated,
+    )
+
+
+def settle(topo: Topology) -> tuple[list[str], list[int], str, str]:
+    """Elements and formal charges for every atom, and where they came from:
+    "mass", "topology" (its stated atomic numbers) or "none"."""
+    n = len(topo.names)
+    t = PSFAtoms(
+        residue=[str(r) for r in topo.residues],
+        name=list(topo.names),
+        charge=list(topo.charges),
+        mass=list(topo.masses),
+        bonds=list(topo.bonds),
+    )
+    try:
+        elements, formal, _, _ = settle_elements(t)
+        return elements, formal, "mass", ""
+    except ElementError as e:
+        note = str(e)
+    if topo.stated_elements is not None:
+        return list(topo.stated_elements), [0] * n, "topology", note
+    return [""] * n, [0] * n, "none", note
+
+
+def full_table(topology) -> Table:
+    """One row per atom of `topology` (a Topology, or a ParmEd structure),
+    in its order."""
+    topo = (
+        topology if isinstance(topology, Topology) else from_parmed(topology)
+    )
+    elements, formal, source, note = settle(topo)
+    n = len(topo.names)
+    mol = topo.molecules or components(n, topo.bonds)
+    residue_index = renumber(topo.residues)
+    rows = [
+        AtomRow(
+            index=i + 1,
+            full_index=i + 1,
+            name=topo.names[i],
+            resname=topo.resnames[i],
+            resnum=topo.resnums[i],
+            icode=topo.icodes[i],
+            residue_index=residue_index[i],
+            chain=topo.chains[i],
+            segid=topo.segids[i],
+            molecule=mol[i],
+            element=elements[i],
+            formal_charge=formal[i],
+            charge=topo.charges[i],
+            mass=topo.masses[i],
         )
+        for i in range(n)
+    ]
     return Table(rows, source, note)
+
+
+def select(table: Table, keep) -> Table:
+    """The rows whose `index` is in `keep` (1-based, any order), in table
+    order, renumbered: index and residue_index restart at 1, full_index
+    stays."""
+    keep = set(keep)
+    missing = keep - {r.index for r in table.rows}
+    if missing:
+        raise ValueError(
+            f"{len(missing)} selected atom(s) not in the table, "
+            f"first {min(missing)} of {len(table.rows)}"
+        )
+    kept = [r for r in table.rows if r.index in keep]
+    residue = renumber(r.residue_index for r in kept)
+    rows = [
+        r._replace(index=i + 1, residue_index=residue[i])
+        for i, r in enumerate(kept)
+    ]
+    return Table(rows, table.elements, table.note)
 
 
 def subset(table: Table, strip_residues) -> Table:
     """The rows whose residue name is not in `strip_residues`, renumbered, as
     cpptraj's `strip :NAME,...` keeps them (keep_mask in the processing
     script makes the same choice for the .gro files)."""
-    kept = [r for r in table.rows if r.resname not in strip_residues]
-    residue_number: dict[int, int] = {}
-    rows = []
-    for i, r in enumerate(kept):
-        if r.residue_index not in residue_number:
-            residue_number[r.residue_index] = len(residue_number) + 1
-        rows.append(
-            r._replace(
-                index=i + 1, residue_index=residue_number[r.residue_index]
-            )
-        )
-    return Table(rows, table.elements, table.note)
+    return select(
+        table,
+        [r.index for r in table.rows if r.resname not in strip_residues],
+    )
+
+
+# --------------------------------------------------
+def read_ndx(path: str) -> list[tuple[str, list[int]]]:
+    """The groups of a GROMACS index file, in order: (name, 1-based atom
+    numbers)."""
+    groups: list[tuple[str, list[int]]] = []
+    with open(path) as fh:
+        for line in fh:
+            line = line.strip()
+            if line.startswith("[") and line.endswith("]"):
+                groups.append((line[1:-1].strip(), []))
+            elif line and not line.startswith(";"):
+                if not groups:
+                    raise ValueError(f"{path}: atom numbers before any group")
+                groups[-1][1].extend(int(w) for w in line.split())
+    return groups
 
 
 # --------------------------------------------------
@@ -329,17 +490,33 @@ def differences(table: Table, pdb_path: str, limit: int = 5) -> list[str]:
 
 # --------------------------------------------------
 def write_tables(
-    structure, outdir: str, variants: dict[str, Optional[set]]
+    topology, outdir: str, variants: dict
 ) -> dict[str, list[str]]:
     """Write `<prefix>.atoms.tsv` in `outdir` for each prefix in `variants`
-    (None keeps every atom, else the residue names to strip), and compare
-    each with `<prefix>.pdb` when that exists. Returns the differences per
-    prefix (empty lists when they agree)."""
-    full = full_table(structure)
+    and compare each with `<prefix>.pdb` when that exists. A variant is None
+    (every atom of `full`), a set of residue names to strip, or a list of
+    1-based full-table atom numbers to keep (a GROMACS index group). The
+    `full` variant may itself be a list, for a trajectory saved without its
+    solvent; the others then count from its atoms. Returns the differences
+    per prefix (empty lists when they agree)."""
+    table = full_table(topology)
+    full = variants.get("full")
+    if isinstance(full, (list, tuple)):
+        table = select(table, full)
+        table = Table(
+            [r._replace(full_index=r.index) for r in table.rows],
+            table.elements,
+            table.note,
+        )
     found = {}
-    for prefix, strip in variants.items():
-        table = full if strip is None else subset(full, strip)
-        write_table(table, os.path.join(outdir, f"{prefix}.atoms.tsv"))
+    for prefix, choice in variants.items():
+        if prefix == "full" or choice is None:
+            out = table
+        elif isinstance(choice, (set, frozenset)):
+            out = subset(table, choice)
+        else:
+            out = select(table, choice)
+        write_table(out, os.path.join(outdir, f"{prefix}.atoms.tsv"))
         pdb = os.path.join(outdir, f"{prefix}.pdb")
-        found[prefix] = differences(table, pdb) if os.path.isfile(pdb) else []
+        found[prefix] = differences(out, pdb) if os.path.isfile(pdb) else []
     return found
