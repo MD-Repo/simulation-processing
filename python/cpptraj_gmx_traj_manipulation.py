@@ -1088,6 +1088,84 @@ def generate_group_string(ions, lipids=None):
 
 
 # --------------------------------------------------
+def is_pdb(path):
+    """True for a file named as a PDB (.pdb or .ent, any case)."""
+
+    return bool(path) and path.lower().endswith((".pdb", ".ent"))
+
+
+def pdb_coordinates(path):
+    """The coordinates and box of a PDB file, read by column and nothing else.
+
+    Returns (coordinates, box): an N x 3 list of floats in file order from
+    the first model, and the CRYST1 cell as [a, b, c, alpha, beta, gamma]
+    (None without a CRYST1 line).
+
+    Only columns 31-54 of ATOM/HETATM lines and the CRYST1 line are read.
+    Atom serials, names, residue names and numbers and chain IDs are not, so
+    serials past 99,999, residue numbers that wrap at 9,999, a missing chain
+    ID or a 5-letter residue name do not matter (mdrepo-rs#141 decision 2:
+    from a submitted PDB we take only coordinates; the rest comes from the
+    topology). ParmEd's PDB reader keys atoms on the raw residue number and
+    refuses a wrapped file with "Coordinate mismatch in model 1"
+    (simulation-processing#73).
+
+    Raises ValueError naming the file and line when a coordinate is not a
+    number in its columns (`********`, a shifted column) or there are no
+    atoms.
+    """
+
+    coords, box = [], None
+    with open(path) as fh:
+        for lineno, line in enumerate(fh, 1):
+            record = line[:6]
+            if record in ("ATOM  ", "HETATM"):
+                try:
+                    coords.append(
+                        [
+                            float(line[30:38]),
+                            float(line[38:46]),
+                            float(line[46:54]),
+                        ]
+                    )
+                except ValueError:
+                    raise ValueError(
+                        f"{os.path.basename(path)} line {lineno}: "
+                        f"coordinates not numbers in columns 31-54: {line[30:54]!r}"
+                    ) from None
+            elif record == "CRYST1" and box is None and not coords:
+                try:
+                    box = [
+                        float(line[6:15]),
+                        float(line[15:24]),
+                        float(line[24:33]),
+                        float(line[33:40]),
+                        float(line[40:47]),
+                        float(line[47:54]),
+                    ]
+                except ValueError:
+                    box = None
+            elif record == "ENDMDL" and coords:
+                break
+    if not coords:
+        raise ValueError(f"{os.path.basename(path)}: no ATOM or HETATM lines")
+    return coords, box
+
+
+def read_coordinates(path):
+    """(coordinates, box) of a coordinate file: a PDB by column
+    (pdb_coordinates), anything else (mmCIF, crd, rst7) through ParmEd."""
+
+    if is_pdb(path):
+        return pdb_coordinates(path)
+    f = pmd.load_file(path)
+    xyz = getattr(f, "coordinates", None)
+    if xyz is None:
+        raise ValueError(f"{os.path.basename(path)} has no coordinates")
+    return xyz, getattr(f, "box", None)
+
+
+# --------------------------------------------------
 def process_amber_trajectory(topology_file, coordinate_file, trajectory_file, outdir):
     """Process Amber trajectory files to generate full and minimal variants"""
 
@@ -1142,12 +1220,28 @@ def process_amber_trajectory(topology_file, coordinate_file, trajectory_file, ou
     structure = None
     try:
         # Use the trajectory-extracted PDB which matches the topology
-        if os.path.isfile(traj_pdb):
-            structure = pmd.load_file(topology_file, xyz=traj_pdb)
-        elif coordinate_file:
-            structure = pmd.load_file(topology_file, xyz=coordinate_file)
+        xyz_source = (
+            traj_pdb
+            if os.path.isfile(traj_pdb)
+            else coordinate_file if coordinate_file else None
+        )
+        if xyz_source and not is_pdb(xyz_source):
+            # rst7/inpcrd/mmCIF: ParmEd as before (it also takes velocities)
+            structure = pmd.load_file(topology_file, xyz=xyz_source)
         else:
             structure = pmd.load_file(topology_file)
+        if xyz_source and is_pdb(xyz_source):
+            # A PDB gives coordinates and box only (simulation-processing#73):
+            # the prmtop owns every name and number
+            xyz, box = pdb_coordinates(xyz_source)
+            if len(xyz) != len(structure.atoms):
+                raise ValueError(
+                    f"{os.path.basename(xyz_source)} has {len(xyz)} atoms, "
+                    f"the topology {len(structure.atoms)}"
+                )
+            structure.coordinates = xyz
+            if box is not None:
+                structure.box = box
         verbose("Loaded structure with parmed for .gro generation.")
     except (ValueError, Exception) as e:
         structure = None
@@ -1357,17 +1451,14 @@ def process_namd_trajectory(topology_file, coordinate_file, trajectory_file, out
             else traj_pdb
         )
         if coord_source and os.path.isfile(coord_source):
-            coords = pmd.load_file(coord_source)
-            coord_natoms = (
-                len(coords.atoms)
-                if hasattr(coords, "atoms")
-                else getattr(coords, "natom", None)
-            )
+            # Coordinates and box only: the psf owns every name and number
+            xyz, coord_box = read_coordinates(coord_source)
+            coord_natoms = len(xyz)
             if coord_natoms == len(full_structure.atoms):
-                full_structure.coordinates = coords.coordinates
+                full_structure.coordinates = xyz
                 # Copy box information from coordinate file if available
-                if hasattr(coords, "box") and coords.box is not None:
-                    full_structure.box = coords.box
+                if coord_box is not None:
+                    full_structure.box = coord_box
                 # If no box in coord file but we have box from trajectory, use that
                 elif box_info is not None:
                     full_structure.box = box_info
