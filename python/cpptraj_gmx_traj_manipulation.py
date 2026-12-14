@@ -181,6 +181,145 @@ def find_matching_struct_for_top(base_files: list[str], ext: str):
 
 
 # --------------------------------------------------
+# A trajectory saved without its water (simulation-processing#79)
+#
+# Submitters often save a GROMACS trajectory without the water, so it holds
+# fewer atoms than the .tpr. Until #79 the bash script handled that with a
+# make_ndx group numbered over the .tpr and applied to the trajectory, which
+# is numbered over its own atoms: trjconv failed when water was not the last
+# block, and otherwise full.xtc lost the ions and lipids the submitter kept,
+# or paired coordinates with the wrong atoms. Now the atoms the trajectory
+# holds are found here, a .tpr of exactly those atoms is written, and every
+# later step uses it, so all numbering is the trajectory's.
+
+# A bond longer than this in frame 1 (nearest periodic image) means the
+# trajectory's atoms are not the topology's
+LONG_BOND = 3.0
+# More than this share of long bonds refuses the trajectory
+MAX_LONG_BONDS = 0.01
+
+
+def trajectory_atom_count(path):
+    """The number of atoms in a trajectory file, read by MDAnalysis."""
+    import MDAnalysis as mda
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        reader = mda.coordinates.core.get_reader_for(path)(path)
+        try:
+            return reader.n_atoms
+        finally:
+            reader.close()
+
+
+def kept_atom_choices(resnames):
+    """The atom sets a submitter may have kept, most likely first: the .tpr
+    without water, then also without ions, then also without lipids. Each
+    is (what was left out, 0-based atom indices in .tpr order)."""
+    water = set(KNOWN_WATER)
+    ions = water | set(KNOWN_IONS)
+    lipids = ions | set(KNOWN_LIPIDS)
+    for label, drop in (
+        ("water", water),
+        ("water and ions", ions),
+        ("water, ions and lipids", lipids),
+    ):
+        yield label, [i for i, r in enumerate(resnames) if r not in drop]
+
+
+def long_bond_share(universe):
+    """The share of the topology's bonds longer than LONG_BOND in the
+    current frame, measured to the nearest periodic image when there is a
+    box; None when the topology has no bonds."""
+    from MDAnalysis.lib.distances import calc_bonds
+
+    try:
+        bonds = universe.bonds.indices
+    except Exception:
+        return None
+    if len(bonds) == 0:
+        return None
+    pos = universe.atoms.positions
+    box = universe.dimensions
+    if box is None or not usable_box(list(box)):
+        box = None
+    lengths = calc_bonds(pos[bonds[:, 0]], pos[bonds[:, 1]], box=box)
+    return float((lengths > LONG_BOND).sum()) / len(lengths)
+
+
+def match_tpr_to_trajectory(tpr_file, trajectory_file, outdir, gmx_path):
+    """The .tpr to process `trajectory_file` with: `tpr_file` itself when
+    the atom counts agree, else a .tpr of exactly the atoms the trajectory
+    holds, written to `outdir`. Exits with the reason when no such set of
+    atoms can be found, or frame 1 does not fit it."""
+    import MDAnalysis as mda
+
+    try:
+        n_traj = trajectory_atom_count(trajectory_file)
+    except Exception as e:
+        warn(f"Could not count the atoms of {os.path.basename(trajectory_file)}: {e}")
+        return tpr_file
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        u = mda.Universe(tpr_file)
+    n_top = len(u.atoms)
+    name = os.path.basename(trajectory_file)
+    if n_traj == n_top:
+        return tpr_file
+    if n_traj > n_top:
+        sys.exit(
+            f"{name} has {n_traj} atoms, more than the {n_top} of "
+            f"{os.path.basename(tpr_file)}"
+        )
+
+    tried = []
+    for label, keep in kept_atom_choices([str(r) for r in u.atoms.resnames]):
+        tried.append(f"without {label} {len(keep)}")
+        if len(keep) == n_traj:
+            break
+    else:
+        sys.exit(
+            f"{name} has {n_traj} atoms and {os.path.basename(tpr_file)} "
+            f"{n_top}; no set of the .tpr's atoms has that many ("
+            + ", ".join(tried)
+            + "). Upload a trajectory with every atom, or the .tpr it was "
+            "written with."
+        )
+
+    ndx = os.path.join(outdir, "trajectory_atoms.ndx")
+    with open(ndx, "w") as fh:
+        fh.write("[ trajectory_atoms ]\n")
+        for start in range(0, len(keep), 15):
+            fh.write(" ".join(str(i + 1) for i in keep[start : start + 15]) + "\n")
+    reduced = os.path.join(outdir, "trajectory_atoms.tpr")
+    rv = subprocess.run(
+        [gmx_path, "convert-tpr", "-s", tpr_file, "-n", ndx, "-o", reduced],
+        input="0\n",
+        capture_output=True,
+        text=True,
+    )
+    if rv.returncode != 0 or not os.path.isfile(reduced):
+        sys.exit(f"gmx convert-tpr could not write {reduced}: {rv.stderr[-2000:]}")
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        r = mda.Universe(reduced, trajectory_file)
+    share = long_bond_share(r)
+    if share is not None and share > MAX_LONG_BONDS:
+        sys.exit(
+            f"{name} has the atom count of {os.path.basename(tpr_file)} "
+            f"without {label} ({n_traj}), but {share:.0%} of its bonds are "
+            f"longer than {LONG_BOND} A in frame 1, so its atoms are not those"
+        )
+    verbose(
+        f"{name} holds {n_traj} of the {n_top} atoms of "
+        f"{os.path.basename(tpr_file)} (without {label}); processing with "
+        f"{os.path.basename(reduced)}"
+    )
+    return reduced
+
+
+# --------------------------------------------------
 def prepare_coordinates(coordinate_file, fmt, outdir):
     """The coordinate file every path below can read; an mmCIF is converted.
 
@@ -285,6 +424,16 @@ def main():
                     warn(
                         "No TPR, GRO or PDB found alongside .top file. Some operations may fail."
                     )
+
+        if tpr_file and trajectory_file:
+            matched = match_tpr_to_trajectory(
+                tpr_file, trajectory_file, args.outdir, gmx_path
+            )
+            if matched != tpr_file:
+                # The submitted structure still holds every atom; full.gro
+                # comes from the matched .tpr instead
+                tpr_file = matched
+                coordinate_file = None
 
         lipid_present = detect_lipids_gromacs(
             topology_file, tpr_file, args.outdir, gmx_path
@@ -2019,9 +2168,12 @@ def write_gromacs_bash(
         f.write("[[ ! -d $OUTDIR ]] && mkdir -p $OUTDIR\n\n")
 
         if topfile.endswith(".tpr"):
-            # TPR path: detect pre-stripped trajectories, wrap with -pbc mol, dump first frame.
-            prestrip_exclude = " ".join(KNOWN_WATER + KNOWN_IONS + KNOWN_LIPIDS)
-            f.write("echo '[*] Detecting trajectory atom count'\n")
+            # TPR path: wrap with -pbc mol, dump the first frame. main()
+            # matched the .tpr to the trajectory's atoms
+            # (match_tpr_to_trajectory, #79); a mismatch left here is never
+            # processed, since an index numbered over one cannot select
+            # from the other.
+            f.write("echo '[*] Checking the trajectory atom count'\n")
             f.write(
                 "TRAJ_NATOMS=$($GMX dump -f $TRAJ 2>/dev/null "
                 "| awk -F'natoms=' '/natoms=/{print $2+0; exit}')\n"
@@ -2030,72 +2182,32 @@ def write_gromacs_bash(
                 "TOP_NATOMS=$($GMX dump -s $TOP 2>/dev/null "
                 "| awk '/natoms/{print $3+0; exit}')\n"
             )
-            f.write("PRESTRIPPED_GROUP=0\n\n")
-            f.write('if [ "$TRAJ_NATOMS" -lt "$TOP_NATOMS" ]; then\n')
+            # gmx dump prints no count for some formats (a .pdb trajectory);
+            # main() has counted those with MDAnalysis
             f.write(
-                '  echo "[*] Pre-stripped trajectory detected ($TRAJ_NATOMS atoms < $TOP_NATOMS in TPR)"\n'
+                'if [ -n "$TRAJ_NATOMS" ] && [ "$TRAJ_NATOMS" != "$TOP_NATOMS" ]; then\n'
             )
             f.write(
-                "  BASE_DETECT=$(echo q | $GMX make_ndx -f $TOP 2>&1 "
-                "| grep -E '^[[:space:]]*[0-9]+' | grep 'non-Water' "
-                "| head -1 | awk '{print $1}')\n"
+                '  echo "The trajectory has $TRAJ_NATOMS atoms and the .tpr '
+                '$TOP_NATOMS" >&2\n'
             )
-            f.write('  [ -z "$BASE_DETECT" ] && BASE_DETECT=0\n')
-            f.write(
-                f"  $GMX make_ndx -f $TOP -o $OUTDIR/index_prestripped.ndx <<PRESTRIP_EOF\n"
-                f"$BASE_DETECT & !r {prestrip_exclude}\n"
-                f"q\n"
-                f"PRESTRIP_EOF\n\n"
-            )
-            f.write(
-                "  PRESTRIPPED_GROUP=$(grep -c '\\[ .* \\]' $OUTDIR/index_prestripped.ndx)\n"
-            )
-            f.write("  PRESTRIPPED_GROUP=$((PRESTRIPPED_GROUP - 1))\n")
+            f.write("  exit 1\n")
             f.write("fi\n\n")
 
             f.write("echo '[*] Wrapping and centering trajectory'\n")
-            f.write('if [ "$TRAJ_NATOMS" -lt "$TOP_NATOMS" ]; then\n')
             f.write(
-                "  $GMX trjconv -s $TOP -f $TRAJ -o $OUTDIR/full.xtc "
-                "-center -pbc mol -ur compact -n $OUTDIR/index_prestripped.ndx <<EOF\n"
-                "1\n$PRESTRIPPED_GROUP\nEOF\n\n"
-            )
-            f.write("else\n")
-            f.write(
-                "  $GMX trjconv -s $TOP -f $TRAJ -o $OUTDIR/full.xtc "
+                "$GMX trjconv -s $TOP -f $TRAJ -o $OUTDIR/full.xtc "
                 "-center -pbc mol -ur compact <<EOF\n"
                 "1\n0\nEOF\n\n"
             )
-            f.write("fi\n\n")
 
             f.write("echo '[*] Dumping first wrapped frame to PDB'\n")
-            f.write('if [ "$TRAJ_NATOMS" -lt "$TOP_NATOMS" ]; then\n')
             f.write(
-                "  $GMX trjconv -s $TOP -f $OUTDIR/full.xtc -o $OUTDIR/full.pdb "
-                "-dump 0 -n $OUTDIR/index_prestripped.ndx <<EOF\n"
-                "$PRESTRIPPED_GROUP\nEOF\n\n"
-            )
-            # full.gro was written above from the whole TPR; a pre-stripped
-            # trajectory's full.xtc and full.pdb hold only the saved group,
-            # so write full.gro from the same frame and group (CONV-6)
-            f.write(
-                "  $GMX trjconv -s $TOP -f $OUTDIR/full.xtc -o $OUTDIR/full.gro "
-                "-dump 0 -n $OUTDIR/index_prestripped.ndx <<EOF\n"
-                "$PRESTRIPPED_GROUP\nEOF\n\n"
-            )
-            f.write("else\n")
-            f.write(
-                "  $GMX trjconv -s $TOP -f $OUTDIR/full.xtc -o $OUTDIR/full.pdb "
+                "$GMX trjconv -s $TOP -f $OUTDIR/full.xtc -o $OUTDIR/full.pdb "
                 "-dump 0 <<EOF\n"
                 "0\nEOF\n\n"
             )
-            f.write("fi\n\n")
-
-            f.write('if [ "$TRAJ_NATOMS" -lt "$TOP_NATOMS" ]; then\n')
-            f.write("  STRUCT_REF=$OUTDIR/full.pdb\n")
-            f.write("else\n")
-            f.write("  STRUCT_REF=$TOP\n")
-            f.write("fi\n\n")
+            f.write("STRUCT_REF=$TOP\n\n")
 
         else:
             # No-TPR path: use cpptraj autoimage (molecule-level PBC, same as -pbc mol)
