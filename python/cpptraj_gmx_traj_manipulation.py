@@ -19,6 +19,7 @@ import struct
 import warnings
 import subprocess
 import parmed as pmd
+import atom_table
 import submitted_mmcif
 from subprocess import getstatusoutput
 from typing import NamedTuple
@@ -1166,6 +1167,36 @@ def read_coordinates(path):
 
 
 # --------------------------------------------------
+def write_atom_tables(structure, outdir, has_lipid):
+    """Write full.atoms.tsv and minimal.atoms.tsv (and minimal_lipid.atoms.tsv
+    with lipids) from the topology, for each .xtc that exists, and compare
+    each with its .pdb (mdrepo-rs#141 part 2). Nothing reads the tables yet,
+    so a failure or a difference is a warning, never a failed run."""
+    variants = {}
+    for prefix, strip in (
+        ("full", None),
+        ("minimal", set(KNOWN_WATER + KNOWN_IONS + KNOWN_LIPIDS)),
+        ("minimal_lipid", set(KNOWN_WATER + KNOWN_IONS)),
+    ):
+        if prefix == "minimal_lipid" and not has_lipid:
+            continue
+        if os.path.isfile(os.path.join(outdir, f"{prefix}.xtc")):
+            variants[prefix] = strip
+    if structure is None or not variants:
+        return
+    try:
+        found = atom_table.write_tables(structure, outdir, variants)
+    except Exception as e:
+        warn(f"Could not write the atom tables: {e}")
+        return
+    for prefix, diffs in found.items():
+        if diffs:
+            warn(f"{prefix}.atoms.tsv and {prefix}.pdb differ: " + "; ".join(diffs))
+        else:
+            verbose(f"Wrote {prefix}.atoms.tsv")
+
+
+# --------------------------------------------------
 def process_amber_trajectory(topology_file, coordinate_file, trajectory_file, outdir):
     """Process Amber trajectory files to generate full and minimal variants"""
 
@@ -1350,6 +1381,8 @@ def process_amber_trajectory(topology_file, coordinate_file, trajectory_file, ou
                 warn(f"Could not generate minimal_lipid.gro: {e}")
     else:
         verbose("No lipids detected; skipping minimal_lipid trajectory.")
+
+    write_atom_tables(structure, outdir, has_lipid)
 
 
 # --------------------------------------------------
@@ -1584,6 +1617,9 @@ def process_namd_trajectory(topology_file, coordinate_file, trajectory_file, out
         )
     else:
         verbose("No lipids detected; skipping minimal_lipid trajectory.")
+
+    if trajectory_file:
+        write_atom_tables(full_structure, outdir, has_lipid)
 
 
 # --------------------------------------------------
