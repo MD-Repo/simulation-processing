@@ -304,6 +304,7 @@ def main():
         if rv == 0:
             verbose("GROMACS processing completed.")
             label_gromacs_pdbs(args.outdir, lipid_present)
+            write_gromacs_atom_tables(tpr_file, args.outdir, lipid_present)
         else:
             sys.exit(f"Failed to run '{bash_script}':\n{out}")
 
@@ -1189,11 +1190,91 @@ def write_atom_tables(structure, outdir, has_lipid):
     except Exception as e:
         warn(f"Could not write the atom tables: {e}")
         return
+    report_atom_tables(found)
+
+
+def report_atom_tables(found):
     for prefix, diffs in found.items():
         if diffs:
             warn(f"{prefix}.atoms.tsv and {prefix}.pdb differ: " + "; ".join(diffs))
         else:
             verbose(f"Wrote {prefix}.atoms.tsv")
+
+
+def last_ndx_group(path, choose=None):
+    """The atom numbers of the last group of the index file at `path` (the
+    one make_ndx just added, as the bash takes it), or of the last group
+    whose name `choose` accepts. None when there is no such group."""
+    groups = atom_table.read_ndx(path)
+    if choose is not None:
+        groups = [g for g in groups if choose(g[0])]
+    return groups[-1][1] if groups else None
+
+
+def gromacs_atom_variants(outdir, top_atoms, lipid_present):
+    """Which atoms each GROMACS output holds, as write_tables wants them,
+    taken from the index files the bash script used, so the tables hold
+    exactly the atoms gmx wrote. Raises ValueError when they cannot be
+    known."""
+    xtc_atoms = xtc_atom_count(os.path.join(outdir, "full.xtc"))
+    prestripped = xtc_atoms < top_atoms
+    if xtc_atoms > top_atoms:
+        raise ValueError(f"full.xtc has {xtc_atoms} atoms, the .tpr {top_atoms}")
+    variants = {"full": None}
+    if prestripped:
+        # write_gromacs_bash: full.xtc is the last group of
+        # index_prestripped.ndx, numbered over the .tpr
+        full = last_ndx_group(os.path.join(outdir, "index_prestripped.ndx"))
+        if full is None or len(full) != xtc_atoms:
+            raise ValueError(
+                f"full.xtc has {xtc_atoms} atoms, its index group "
+                f"{0 if full is None else len(full)}"
+            )
+        variants["full"] = full
+    # write_minimal_commands: the last group of index_minimal.ndx, numbered
+    # over $STRUCT_REF, which holds full.xtc's atoms
+    ndx = os.path.join(outdir, "index_minimal.ndx")
+    if os.path.isfile(os.path.join(outdir, "minimal.xtc")) and os.path.isfile(ndx):
+        minimal = last_ndx_group(ndx)
+        if minimal is not None:
+            variants["minimal"] = minimal
+    # LIPID_GROUP in write_gromacs_bash: the last group of index.ndx whose
+    # name has a "!" and no "Water". index.ndx is numbered over the .tpr,
+    # so it only describes full.xtc's atoms when nothing was stripped.
+    ndx = os.path.join(outdir, "index.ndx")
+    if (
+        lipid_present
+        and not prestripped
+        and os.path.isfile(os.path.join(outdir, "minimal_lipid.xtc"))
+        and os.path.isfile(ndx)
+    ):
+        lipid = last_ndx_group(ndx, lambda name: "Water" not in name and "!" in name)
+        if lipid is not None:
+            variants["minimal_lipid"] = lipid
+    return variants
+
+
+def write_gromacs_atom_tables(tpr_file, outdir, lipid_present):
+    """The GROMACS counterpart of write_atom_tables: the topology is the
+    .tpr, read with MDAnalysis (ParmEd cannot read one). Without a .tpr the
+    only topology is the submitted structure itself, so no table."""
+    if not os.path.isfile(os.path.join(outdir, "full.xtc")):
+        return
+    if not tpr_file or not os.path.isfile(tpr_file):
+        verbose("No .tpr, so no atom tables")
+        return
+    try:
+        import MDAnalysis as mda
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            u = mda.Universe(tpr_file)
+        variants = gromacs_atom_variants(outdir, len(u.atoms), lipid_present)
+        found = atom_table.write_tables(atom_table.from_universe(u), outdir, variants)
+    except Exception as e:
+        warn(f"Could not write the atom tables: {e}")
+        return
+    report_atom_tables(found)
 
 
 # --------------------------------------------------

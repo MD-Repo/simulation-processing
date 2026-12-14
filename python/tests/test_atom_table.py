@@ -347,7 +347,7 @@ def test_stated_atomic_numbers_are_used_when_the_mass_cannot_settle():
     for a in s.atoms:
         a.atomic_number = 6
     tab = t.full_table(s)
-    assert tab.elements == "parmed"
+    assert tab.elements == "topology"
     assert "131.190" in tab.note
     assert [r.element for r in tab.rows] == ["C", "C"]
 
@@ -773,3 +773,459 @@ def test_amber_path_writes_tables_that_match_its_pdbs(tmp_path):
     assert {r.resname for r in tab.rows} == {"LEU"}
     mini = t.read_table(str(out / "minimal.atoms.tsv"))
     assert [r.full_index for r in mini.rows] == list(range(1, 26))
+
+
+# === GROMACS ==================================================================
+import warnings  # noqa: E402
+
+import MDAnalysis as mda  # noqa: E402
+import numpy as np  # noqa: E402
+
+needs_gmx = pytest.mark.skipif(
+    shutil.which("gmx") is None, reason="gmx not on PATH"
+)
+
+
+def gmx_system():
+    """Protein_chain_A (ALA N CA), two SOL (no bonds: SETTLE), an NA ion."""
+    atoms = [
+        ("N", "ALA", 1, 14.007, -0.3, "N"),
+        ("CA", "ALA", 1, 12.011, 0.3, "C"),
+        ("OW", "SOL", 2, 15.999, -0.8476, "O"),
+        ("HW1", "SOL", 2, 1.008, 0.4238, "H"),
+        ("HW2", "SOL", 2, 1.008, 0.4238, "H"),
+        ("OW", "SOL", 3, 15.999, -0.8476, "O"),
+        ("HW1", "SOL", 3, 1.008, 0.4238, "H"),
+        ("HW2", "SOL", 3, 1.008, 0.4238, "H"),
+        ("NA", "NA", 4, 22.99, 1.0, "Na"),
+    ]
+    mol = [("Protein_chain_A", 0)] * 2 + [("SOL", 1)] * 3 + [("SOL", 2)] * 3
+    mol += [("Ion_chain_B", 3)]
+    return atoms, [m[0] for m in mol], [m[1] for m in mol]
+
+
+def gmx_universe(**kw):
+    atoms, types, nums = gmx_system()
+    return universe(atoms, list(zip(types, nums)), nums, bonds=[(0, 1)], **kw)
+
+
+def universe(atoms, mols, molnums, bonds=(), elements=True):
+    """An MDAnalysis Universe like one read from a .tpr. `atoms` is
+    [(name, resname, resid, mass, charge, element), ...]; `mols` is each
+    atom's (molecule type, molecule number); residues are numbered by first
+    appearance of (resid, resname, molecule)."""
+    keys = [(a[2], a[1], m) for a, m in zip(atoms, mols)]
+    res = []
+    for k in keys:
+        if k not in res:
+            res.append(k)
+    u = mda.Universe.empty(
+        len(atoms),
+        n_residues=len(res),
+        atom_resindex=[res.index(k) for k in keys],
+        trajectory=True,
+    )
+    u.add_TopologyAttr("names", [a[0] for a in atoms])
+    u.add_TopologyAttr("resnames", [r[1] for r in res])
+    u.add_TopologyAttr("resids", [r[0] for r in res])
+    u.add_TopologyAttr("masses", [a[3] for a in atoms])
+    u.add_TopologyAttr("charges", [a[4] for a in atoms])
+    if elements:
+        u.add_TopologyAttr("elements", [a[5] for a in atoms])
+    u.add_TopologyAttr("moltypes", [r[2][0] for r in res])
+    u.add_TopologyAttr("molnums", [r[2][1] for r in res])
+    # what MDAnalysis gives a .tpr: never used
+    u.add_TopologyAttr("chainIDs", ["junk"] * len(atoms))
+    u.add_TopologyAttr("segids", ["seg_0_made_up"])
+    if bonds:
+        u.add_TopologyAttr("bonds", list(bonds))
+    return u
+
+
+# --- chain_of_moltype, renumber, components -----------------------------------
+@pytest.mark.parametrize(
+    "moltype,chain",
+    [
+        ("Protein_chain_A", "A"),
+        ("DNA_chain_B", "B"),
+        ("RNA_chain_c", "c"),
+        ("Ion_chain_7", "7"),
+        ("Other_chain_Z", "Z"),
+        ("SOL", ""),
+        ("Protein", ""),
+        ("Protein_chain_AB", ""),
+        ("chain_A", ""),
+        ("", ""),
+    ],
+)
+def test_chain_of_moltype(moltype, chain):
+    assert t.chain_of_moltype(moltype) == chain
+
+
+def test_renumber():
+    assert t.renumber([7, 7, 3, 7, 9, 3]) == [1, 1, 2, 1, 3, 2]
+    assert t.renumber([]) == []
+
+
+def test_components():
+    assert t.components(5, [(3, 4), (0, 2)]) == [1, 2, 1, 3, 3]
+    assert t.components(0, []) == []
+
+
+def test_molecules_is_components_of_a_parmed_structure():
+    s = solvated()
+    bonds = [(b.atom1.idx, b.atom2.idx) for b in s.bonds]
+    assert t.molecules(s) == t.components(len(s.atoms), bonds)
+
+
+# --- from_universe ------------------------------------------------------------
+def test_from_universe_fields():
+    topo = t.from_universe(gmx_universe())
+    assert topo.names[:3] == ["N", "CA", "OW"]
+    assert topo.resnames == ["ALA"] * 2 + ["SOL"] * 6 + ["NA"]
+    assert topo.resnums == [1, 1, 2, 2, 2, 3, 3, 3, 4]
+    assert topo.residues == [0, 0, 1, 1, 1, 2, 2, 2, 3]
+    assert topo.icodes == [""] * 9
+    assert topo.bonds == [(0, 1)]
+
+
+def test_from_universe_segids_are_empty():
+    """MDAnalysis makes up seg_0_... names; a .tpr has no segment IDs."""
+    assert set(t.from_universe(gmx_universe()).segids) == {""}
+
+
+def test_from_universe_chains_come_from_the_moltype():
+    """Not from MDAnalysis's chainIDs, which name SOL's chain SOL."""
+    assert t.from_universe(gmx_universe()).chains == ["A"] * 2 + [""] * 6 + [
+        "B"
+    ]
+
+
+def test_from_universe_molecules_are_the_tpr_s():
+    """SETTLE waters have no bonds, but each is one molecule."""
+    topo = t.from_universe(gmx_universe())
+    assert topo.molecules == [1, 1, 2, 2, 2, 3, 3, 3, 4]
+    rows = t.full_table(topo).rows
+    assert [r.molecule for r in rows] == [1, 1, 2, 2, 2, 3, 3, 3, 4]
+
+
+def test_from_universe_stated_elements():
+    assert t.from_universe(gmx_universe()).stated_elements == [
+        "N", "C", "O", "H", "H", "O", "H", "H", "Na",
+    ]  # fmt: skip
+
+
+def test_from_universe_without_elements():
+    assert (
+        t.from_universe(gmx_universe(elements=False)).stated_elements is None
+    )
+
+
+def test_from_universe_unknown_elements_are_empty():
+    atoms = [
+        ("BB", "ALA", 1, 72.0, 0.0, "X"),
+        ("SC", "ALA", 1, 72.0, 0.0, "C"),
+        ("VS", "ALA", 1, 0.0, 0.0, ""),
+    ]
+    u = universe(atoms, [("P", 0)] * 3, [0] * 3)
+    assert t.from_universe(u).stated_elements == ["", "C", ""]
+
+
+def test_from_universe_all_unknown_is_none():
+    atoms = [
+        ("BB", "ALA", 1, 72.0, 0.0, "X"),
+        ("SC", "ALA", 1, 72.0, 0.0, ""),
+    ]
+    u = universe(atoms, [("P", 0)] * 2, [0] * 2)
+    assert t.from_universe(u).stated_elements is None
+
+
+def test_a_tpr_table_takes_elements_from_mass():
+    tab = t.full_table(t.from_universe(gmx_universe()))
+    assert tab.elements == "mass"
+    assert [r.element for r in tab.rows] == [
+        "N", "C", "O", "H", "H", "O", "H", "H", "Na",
+    ]  # fmt: skip
+    assert tab.rows[-1].formal_charge == 1
+
+
+def test_a_coarse_grained_tpr_falls_back_to_its_stated_elements():
+    atoms = [
+        ("BB", "ALA", 1, 72.0, 0.0, "C"),
+        ("SC1", "ALA", 1, 72.0, 0.0, "C"),
+    ]
+    u = universe(atoms, [("Protein_chain_A", 0)] * 2, [0] * 2)
+    tab = t.full_table(t.from_universe(u))
+    assert tab.elements == "topology"
+    assert "72.000" in tab.note
+    assert [r.element for r in tab.rows] == ["C", "C"]
+
+
+def test_a_coarse_grained_tpr_without_elements_has_none():
+    atoms = [("BB", "ALA", 1, 72.0, 0.0, "X")]
+    u = universe(atoms, [("Protein_chain_A", 0)], [0])
+    assert t.full_table(t.from_universe(u)).elements == "none"
+
+
+def test_full_table_of_a_topology_or_a_structure_is_the_same():
+    s = solvated()
+    assert t.full_table(s) == t.full_table(t.from_parmed(s))
+
+
+# --- select -------------------------------------------------------------------
+def test_select_keeps_table_order_and_renumbers():
+    full = t.full_table(t.from_universe(gmx_universe()))
+    sub = t.select(full, [9, 2, 1])
+    assert [(r.index, r.full_index, r.residue_index) for r in sub.rows] == [
+        (1, 1, 1),
+        (2, 2, 1),
+        (3, 9, 2),
+    ]
+
+
+def test_select_refuses_atoms_past_the_table():
+    full = t.full_table(t.from_universe(gmx_universe()))
+    with pytest.raises(ValueError, match="1 selected atom.*first 10 of 9"):
+        t.select(full, [1, 10])
+
+
+def test_select_nothing():
+    full = t.full_table(t.from_universe(gmx_universe()))
+    assert t.select(full, []).rows == []
+
+
+# --- read_ndx -----------------------------------------------------------------
+def test_read_ndx(tmp_path):
+    p = tmp_path / "i.ndx"
+    p.write_text(
+        "[ System ]\n   1    2    3\n   4\n\n[ non-Water ]\n   1    2\n"
+        "; a comment\n[ empty ]\n[ non-Water_&_!NA ]\n 1 2\n"
+    )
+    assert t.read_ndx(str(p)) == [
+        ("System", [1, 2, 3, 4]),
+        ("non-Water", [1, 2]),
+        ("empty", []),
+        ("non-Water_&_!NA", [1, 2]),
+    ]
+
+
+def test_read_ndx_refuses_numbers_before_a_group(tmp_path):
+    p = tmp_path / "i.ndx"
+    p.write_text("1 2 3\n[ System ]\n1\n")
+    with pytest.raises(ValueError, match="before any group"):
+        t.read_ndx(str(p))
+
+
+def test_read_ndx_of_an_empty_file(tmp_path):
+    p = tmp_path / "i.ndx"
+    p.write_text("")
+    assert t.read_ndx(str(p)) == []
+
+
+# --- write_tables with GROMACS index groups ------------------------------------
+def test_write_tables_with_a_prestripped_full(tmp_path):
+    """full.xtc saved without its water: full keeps atoms 1, 2 and 9 of the
+    .tpr; minimal numbers over full's atoms, not the .tpr's."""
+    found = t.write_tables(
+        t.from_universe(gmx_universe()),
+        str(tmp_path),
+        {"full": [1, 2, 9], "minimal": [1, 2]},
+    )
+    assert found == {"full": [], "minimal": []}
+    full = t.read_table(str(tmp_path / "full.atoms.tsv"))
+    assert [(r.index, r.full_index, r.name) for r in full.rows] == [
+        (1, 1, "N"),
+        (2, 2, "CA"),
+        (3, 3, "NA"),
+    ]
+    assert [r.molecule for r in full.rows] == [1, 1, 4]
+    minimal = t.read_table(str(tmp_path / "minimal.atoms.tsv"))
+    assert [(r.index, r.full_index) for r in minimal.rows] == [(1, 1), (2, 2)]
+
+
+def test_write_tables_with_an_index_group_minimal(tmp_path):
+    found = t.write_tables(
+        t.from_universe(gmx_universe()),
+        str(tmp_path),
+        {"full": None, "minimal": [1, 2, 9]},
+    )
+    assert found == {"full": [], "minimal": []}
+    minimal = t.read_table(str(tmp_path / "minimal.atoms.tsv"))
+    assert [r.full_index for r in minimal.rows] == [1, 2, 9]
+
+
+# --- gromacs_atom_variants ----------------------------------------------------
+def write_xtc(path, n):
+    u = mda.Universe.empty(n, trajectory=True)
+    u.atoms.positions = np.zeros((n, 3))
+    u.dimensions = [30, 30, 30, 90, 90, 90]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with mda.Writer(str(path), n) as w:
+            w.write(u.atoms)
+
+
+def ndx(path, *groups):
+    with open(path, "w") as fh:
+        for name, atoms in groups:
+            fh.write(f"[ {name} ]\n" + " ".join(map(str, atoms)) + "\n")
+
+
+def test_variants_every_atom(tmp_path):
+    write_xtc(tmp_path / "full.xtc", 9)
+    assert c.gromacs_atom_variants(str(tmp_path), 9, False) == {"full": None}
+
+
+def test_variants_minimal_is_the_last_group(tmp_path):
+    write_xtc(tmp_path / "full.xtc", 9)
+    write_xtc(tmp_path / "minimal.xtc", 3)
+    ndx(
+        tmp_path / "index_minimal.ndx",
+        ("System", range(1, 10)),
+        ("min", [1, 2, 9]),
+    )
+    v = c.gromacs_atom_variants(str(tmp_path), 9, False)
+    assert v == {"full": None, "minimal": [1, 2, 9]}
+
+
+def test_variants_no_minimal_without_its_xtc(tmp_path):
+    write_xtc(tmp_path / "full.xtc", 9)
+    ndx(tmp_path / "index_minimal.ndx", ("min", [1, 2]))
+    assert c.gromacs_atom_variants(str(tmp_path), 9, False) == {"full": None}
+
+
+def test_variants_prestripped(tmp_path):
+    write_xtc(tmp_path / "full.xtc", 3)
+    ndx(
+        tmp_path / "index_prestripped.ndx",
+        ("System", range(1, 10)),
+        ("p", [1, 2, 9]),
+    )
+    assert c.gromacs_atom_variants(str(tmp_path), 9, False) == {
+        "full": [1, 2, 9]
+    }
+
+
+def test_variants_prestripped_group_of_the_wrong_size(tmp_path):
+    write_xtc(tmp_path / "full.xtc", 3)
+    ndx(tmp_path / "index_prestripped.ndx", ("p", [1, 2]))
+    with pytest.raises(
+        ValueError, match="full.xtc has 3 atoms, its index group 2"
+    ):
+        c.gromacs_atom_variants(str(tmp_path), 9, False)
+
+
+def test_variants_prestripped_without_its_index(tmp_path):
+    write_xtc(tmp_path / "full.xtc", 3)
+    with pytest.raises(OSError):
+        c.gromacs_atom_variants(str(tmp_path), 9, False)
+
+
+def test_variants_more_atoms_than_the_tpr(tmp_path):
+    write_xtc(tmp_path / "full.xtc", 10)
+    with pytest.raises(ValueError, match="full.xtc has 10 atoms, the .tpr 9"):
+        c.gromacs_atom_variants(str(tmp_path), 9, False)
+
+
+def lipid_dir(tmp_path):
+    write_xtc(tmp_path / "full.xtc", 9)
+    write_xtc(tmp_path / "minimal_lipid.xtc", 3)
+    ndx(
+        tmp_path / "index.ndx",
+        ("System", range(1, 10)),
+        ("Protein_Lipid_&_!NA", [1, 2]),
+        ("!Water_and_ions", [1, 2, 3]),
+        ("non-Water_&_!NA", [1, 2, 4]),
+        ("Lipid_&_!NA", [1, 2, 9]),
+        ("Water", [3, 4, 5]),
+    )
+
+
+def test_variants_lipid_group_as_the_bash_picks_it(tmp_path):
+    """The last group with a "!" and no "Water" in its name."""
+    lipid_dir(tmp_path)
+    v = c.gromacs_atom_variants(str(tmp_path), 9, True)
+    assert v["minimal_lipid"] == [1, 2, 9]
+
+
+def test_variants_no_lipid_table_without_lipids(tmp_path):
+    lipid_dir(tmp_path)
+    assert "minimal_lipid" not in c.gromacs_atom_variants(
+        str(tmp_path), 9, False
+    )
+
+
+def test_variants_no_lipid_table_without_a_matching_group(tmp_path):
+    lipid_dir(tmp_path)
+    ndx(tmp_path / "index.ndx", ("System", range(1, 10)), ("Lipid", [1]))
+    assert "minimal_lipid" not in c.gromacs_atom_variants(
+        str(tmp_path), 9, True
+    )
+
+
+def test_variants_no_lipid_table_when_prestripped(tmp_path):
+    """index.ndx numbers over the .tpr, not over a prestripped full.xtc."""
+    lipid_dir(tmp_path)
+    write_xtc(tmp_path / "full.xtc", 3)
+    ndx(tmp_path / "index_prestripped.ndx", ("p", [1, 2, 9]))
+    v = c.gromacs_atom_variants(str(tmp_path), 9, True)
+    assert v == {"full": [1, 2, 9]}
+
+
+# --- write_gromacs_atom_tables ------------------------------------------------
+def test_gromacs_tables_need_a_tpr(tmp_path, capsys):
+    write_xtc(tmp_path / "full.xtc", 9)
+    c.write_gromacs_atom_tables(None, str(tmp_path), False)
+    c.write_gromacs_atom_tables(
+        str(tmp_path / "missing.tpr"), str(tmp_path), False
+    )
+    assert not (tmp_path / "full.atoms.tsv").exists()
+    out = capsys.readouterr()
+    assert "No .tpr, so no atom tables" in out.out + out.err
+
+
+def test_gromacs_tables_need_a_full_xtc(tmp_path):
+    tpr = tmp_path / "x.tpr"
+    tpr.write_text("not read")
+    c.write_gromacs_atom_tables(str(tpr), str(tmp_path), False)
+    assert not (tmp_path / "full.atoms.tsv").exists()
+
+
+def test_an_unreadable_tpr_only_warns(tmp_path, capsys):
+    write_xtc(tmp_path / "full.xtc", 9)
+    tpr = tmp_path / "x.tpr"
+    tpr.write_text("not a tpr")
+    c.write_gromacs_atom_tables(str(tpr), str(tmp_path), False)
+    out = capsys.readouterr()
+    assert "Could not write the atom tables" in out.out + out.err
+    assert not (tmp_path / "full.atoms.tsv").exists()
+
+
+# --- end to end ---------------------------------------------------------------
+@needs_gmx
+def test_gromacs_path_writes_tables_that_match_its_pdbs(tmp_path):
+    """water.top + water.xtc + water.gro: grompp builds the .tpr."""
+    for name in ("water.top", "water.xtc", "water.gro"):
+        shutil.copy(os.path.join(MM, name), tmp_path / name)
+    r = run(
+        tmp_path,
+        "--top", "water.top",
+        "--traj", "water.xtc",
+        "--coord", "water.gro",
+        "--outdir", "out",
+    )  # fmt: skip
+    assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
+    assert "Wrote full.atoms.tsv" in r.stdout + r.stderr
+    assert "differ" not in r.stdout + r.stderr
+    out = tmp_path / "out"
+    full = t.read_table(str(out / "full.atoms.tsv"))
+    assert [r.name for r in full.rows] == ["OW", "HW1", "HW2"] * 3
+    assert [r.molecule for r in full.rows] == [1, 1, 1, 2, 2, 2, 3, 3, 3]
+    assert {r.chain for r in full.rows} == {""}
+    assert {r.segid for r in full.rows} == {""}
+    assert full.elements == "mass"
+    assert [r.element for r in full.rows] == ["O", "H", "H"] * 3
+    assert full.rows[0].charge == pytest.approx(-0.8476)
+    for prefix in ("full", "minimal"):
+        tab = t.read_table(str(out / f"{prefix}.atoms.tsv"))
+        assert t.differences(tab, str(out / f"{prefix}.pdb")) == []
