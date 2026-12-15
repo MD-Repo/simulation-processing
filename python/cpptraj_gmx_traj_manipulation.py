@@ -1413,13 +1413,13 @@ def write_gromacs_atom_tables(tpr_file, outdir, lipid_present):
         verbose("No .tpr, so no atom tables")
         return
     try:
-        import MDAnalysis as mda
-
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            u = mda.Universe(tpr_file)
+            u, residues = atom_table.read_tpr(tpr_file)
         variants = gromacs_atom_variants(outdir, len(u.atoms), lipid_present)
-        found = atom_table.write_tables(atom_table.from_universe(u), outdir, variants)
+        found = atom_table.write_tables(
+            atom_table.from_universe(u, residues), outdir, variants
+        )
     except Exception as e:
         warn(f"Could not write the atom tables: {e}")
         return

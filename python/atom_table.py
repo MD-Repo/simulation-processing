@@ -24,7 +24,9 @@ line and one line per atom:
   full_index     1-based index of the same atom in full.atoms.tsv
   name           atom name, as the topology gives it (no length limit)
   resname        residue name, as the topology gives it
-  resnum         residue number, as the topology gives it (no wrap)
+  resnum         residue number, as the topology gives it (no wrap); from
+                 a .tpr, as gmx writes it (one-residue molecules numbered
+                 on, see tpr_residues)
   icode          insertion code, often empty
   residue_index  1-based running residue count over the table; tells apart
                  two residues that share a number
@@ -231,7 +233,122 @@ def chain_of_moltype(moltype: str) -> str:
     return m.group(1) if m else ""
 
 
-def from_universe(u) -> Topology:
+class TprResidue(NamedTuple):
+    """A residue's number and insertion code as a .tpr states them."""
+
+    number: int
+    icode: str
+
+
+def _icode(value) -> str:
+    """A .tpr's insertion code (a byte, or a 4-byte int before tpx 119) as
+    text: empty for blank or NUL."""
+    c = chr(value) if isinstance(value, int) else str(value)
+    return c.strip().strip("\0")
+
+
+def read_tpr(path: str):
+    """Read a .tpr with MDAnalysis, keeping what its reader throws away.
+
+    A .tpr states each residue's number and insertion code (pdb2gmx keeps
+    the submitted structure's, e.g. 33, 598 or -11), and gmx writes them in
+    full.pdb. MDAnalysis's reader (do_resinfo) reads both and drops them,
+    then numbers residues 1..N. Here do_resinfo is swapped, only while this
+    file is read, for one that keeps them, and each residue of the Universe
+    is matched to its molecule type's list by position in its molecule.
+    MDAnalysis reads the topology twice (topology, then coordinates), so
+    each read starts over.
+
+    Returns (universe, residues): one TprResidue per residue of
+    u.residues. Raises ValueError when the residues cannot be matched, or
+    the .tpr is too old (tpx < 63) to state them."""
+    import MDAnalysis as mda
+    from MDAnalysis.topology.tpr import utils
+
+    real = (utils.do_mtop, utils.do_moltype, utils.do_resinfo)
+    pending: list = []  # residues of the molecule type being read
+    by_moltype: dict[str, Optional[list[TprResidue]]] = {}
+
+    def do_mtop(*args, **kw):
+        pending.clear()
+        by_moltype.clear()
+        return real[0](*args, **kw)
+
+    def do_resinfo(data, symtab, fver, nres):
+        if fver < 63:
+            pending.append(None)
+            return real[2](data, symtab, fver, nres)
+        resnames, kept = [], []
+        for _ in range(nres):
+            resnames.append(symtab[data.unpack_int()])
+            number = data.unpack_int()
+            kept.append(TprResidue(number, _icode(data.unpack_uchar())))
+        pending.append(kept)
+        return resnames
+
+    def do_moltype(data, symtab, fver):
+        moltype = real[1](data, symtab, fver)
+        name = moltype.name.decode("utf-8")
+        if name in by_moltype:
+            raise ValueError(f"two molecule types named {name}")
+        by_moltype[name] = pending.pop() if pending else None
+        return moltype
+
+    utils.do_mtop, utils.do_moltype, utils.do_resinfo = (
+        do_mtop,
+        do_moltype,
+        do_resinfo,
+    )
+    try:
+        u = mda.Universe(path)
+    finally:
+        utils.do_mtop, utils.do_moltype, utils.do_resinfo = real
+    return u, tpr_residues(u, by_moltype)
+
+
+def tpr_residues(u, by_moltype) -> list[TprResidue]:
+    """Each residue of `u` as gmx numbers it when it writes the system out
+    (full.pdb), from `by_moltype`: each molecule type's residues as the
+    .tpr states them.
+
+    A residue is the k-th residue of its molecule type, k its position in
+    its own molecule. Then gmx's rule (gmx_mtop_finalize): unless the whole
+    system is one molecule, every molecule type with one residue (water,
+    ions, a ligand) is numbered in order, from one past the highest number
+    any other molecule type states. So a ligand after a protein that ends
+    at 307 is 308, and the water after it 309 on; with no other molecule
+    type, or only negative numbers, they start at 1. (GMX_MAXRESRENUM,
+    which changes this, is not followed.)"""
+    stated = []
+    seen: dict[int, int] = {}  # molecule number: its residues so far
+    for r in u.residues:
+        name = str(r.moltype)
+        kept = by_moltype.get(name)
+        if kept is None:
+            raise ValueError(f"no residue numbers for molecule type {name}")
+        k = seen.get(int(r.molnum), 0)
+        seen[int(r.molnum)] = k + 1
+        if k >= len(kept):
+            raise ValueError(
+                f"molecule type {name} states {len(kept)} residues, "
+                f"molecule {int(r.molnum)} has more"
+            )
+        stated.append((name, kept[k]))
+    if len(seen) <= 1:
+        return [res for _, res in stated]
+    renumbered = {n for n, _ in stated if len(by_moltype[n]) <= 1}
+    kept_numbers = [res.number for n, res in stated if n not in renumbered]
+    next_number = max([0, *kept_numbers]) + 1
+    out = []
+    for name, res in stated:
+        if name in renumbered:
+            res = TprResidue(next_number, res.icode)
+            next_number += 1
+        out.append(res)
+    return out
+
+
+def from_universe(u, residues: Optional[list[TprResidue]] = None) -> Topology:
     """An MDAnalysis Universe read from a GROMACS .tpr as a Topology.
 
     A .tpr has no segment IDs (MDAnalysis makes up seg_0_Protein_chain_A
@@ -239,9 +356,15 @@ def from_universe(u) -> Topology:
     .tpr's own (molnums): a rigid water is held by SETTLE, not bonds, so
     connected components would split it into three. Elements the .tpr
     states come from its atomic numbers; an atom with none (a virtual site,
-    a coarse-grained bead) has an empty one."""
+    a coarse-grained bead) has an empty one. Residue numbers and insertion
+    codes come from `residues` (read_tpr), one per residue of `u`; without
+    them, from MDAnalysis, which numbers a .tpr's residues 1..N."""
     a = u.atoms
     n = len(a)
+    if residues is not None and len(residues) != len(u.residues):
+        raise ValueError(
+            f"{len(residues)} residue numbers for {len(u.residues)} residues"
+        )
     # chains: from the molecule type's name (chain_of_moltype)
 
     def attr(name):
@@ -266,12 +389,17 @@ def from_universe(u) -> Topology:
         ]
         if not any(stated):
             stated = None
-    icodes = attr("icodes")
+    if residues is not None:
+        resnums = [residues[i].number for i in a.resindices]
+        icodes = [residues[i].icode for i in a.resindices]
+    else:
+        resnums = [int(r) for r in a.resids]
+        icodes = _text(attr("icodes"), n)
     return Topology(
         names=_text(a.names, n),
         resnames=_text(a.resnames, n),
-        resnums=[int(r) for r in a.resids],
-        icodes=_text(icodes, n),
+        resnums=resnums,
+        icodes=icodes,
         residues=[int(r) for r in a.resindices],
         chains=[chain_of_moltype(m) for m in _text(attr("moltypes"), n)],
         segids=[""] * n,

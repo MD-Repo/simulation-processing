@@ -1281,3 +1281,209 @@ def test_gromacs_path_writes_tables_that_match_its_pdbs(tmp_path):
     for prefix in ("full", "minimal"):
         tab = t.read_table(str(out / f"{prefix}.atoms.tsv"))
         assert t.differences(tab, str(out / f"{prefix}.pdb")) == []
+
+
+# --- residue numbers from a .tpr (read_tpr) ---------------------------------
+TPR = os.path.join(INPUTS, "tpr")
+RESNUM_TPR = os.path.join(TPR, "resnum.tpr")
+# resnum.top: two Protein_chain_B (MET -11 N CA, GLY 33, ALA 34, ALA 34A,
+# LYS 10002), then three NA, each stated as 598, which gmx numbers on from
+# the highest other number (10002)
+CHAIN_NUMS = [-11, -11, 33, 34, 34, 10002]
+CHAIN_CODES = ["", "", "", "", "A", ""]
+ION_NUMS = [10003, 10004, 10005]
+
+
+def read_resnum_tpr():
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return t.read_tpr(RESNUM_TPR)
+
+
+def test_read_tpr_keeps_the_tpr_s_residue_numbers():
+    u, residues = read_resnum_tpr()
+    assert len(residues) == len(u.residues) == 13
+    chain = [
+        t.TprResidue(-11, ""),
+        t.TprResidue(33, ""),
+        t.TprResidue(34, ""),
+        t.TprResidue(34, "A"),
+        t.TprResidue(10002, ""),
+    ]
+    assert residues == chain * 2 + [t.TprResidue(n, "") for n in ION_NUMS]
+
+
+def test_mdanalysis_alone_numbers_a_tpr_from_one():
+    """Why read_tpr exists: MDAnalysis drops the .tpr's numbers. If this
+    starts failing, MDAnalysis keeps them now and read_tpr may go."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        u = mda.Universe(RESNUM_TPR)
+    assert list(u.residues.resids) == list(range(1, 14))
+    assert t.from_universe(u).resnums[:6] == [1, 1, 2, 3, 4, 5]
+
+
+def test_from_universe_takes_read_tpr_s_numbers():
+    topo = t.from_universe(*read_resnum_tpr())
+    assert topo.resnums == CHAIN_NUMS * 2 + ION_NUMS
+    assert topo.icodes == CHAIN_CODES * 2 + [""] * 3
+    assert topo.residues == [0, 0, 1, 2, 3, 4, 5, 5, 6, 7, 8, 9, 10, 11, 12]
+    assert topo.chains == ["B"] * 12 + [""] * 3
+
+
+def test_a_tpr_table_has_the_tpr_s_numbers():
+    """34 and 34A stay two residues; 10002 is not wrapped."""
+    rows = t.full_table(t.from_universe(*read_resnum_tpr())).rows
+    assert [r.resnum for r in rows] == CHAIN_NUMS * 2 + ION_NUMS
+    assert [r.icode for r in rows] == CHAIN_CODES * 2 + [""] * 3
+    assert [r.residue_index for r in rows] == [
+        1, 1, 2, 3, 4, 5, 6, 6, 7, 8, 9, 10, 11, 12, 13,
+    ]  # fmt: skip
+    text = t.table_text(t.full_table(t.from_universe(*read_resnum_tpr())))
+    assert "\tALA\t34\tA\t4\t" in text
+
+
+def test_read_tpr_twice_gives_the_same():
+    """MDAnalysis reads the topology twice per Universe; each read of
+    read_tpr starts over, and so does the next call."""
+    assert read_resnum_tpr()[1] == read_resnum_tpr()[1]
+
+
+def test_read_tpr_puts_mdanalysis_back():
+    from MDAnalysis.topology.tpr import utils
+
+    before = (utils.do_mtop, utils.do_moltype, utils.do_resinfo)
+    read_resnum_tpr()
+    assert (utils.do_mtop, utils.do_moltype, utils.do_resinfo) == before
+
+
+def test_read_tpr_puts_mdanalysis_back_after_a_failure(tmp_path):
+    from MDAnalysis.topology.tpr import utils
+
+    before = (utils.do_mtop, utils.do_moltype, utils.do_resinfo)
+    bad = tmp_path / "x.tpr"
+    bad.write_bytes(b"not a tpr")
+    with pytest.raises(Exception):
+        t.read_tpr(str(bad))
+    assert (utils.do_mtop, utils.do_moltype, utils.do_resinfo) == before
+
+
+@pytest.mark.parametrize(
+    "value, code",
+    [(32, ""), (0, ""), (65, "A"), (ord("b"), "b"), ("A", "A"), (" ", "")],
+)
+def test_icode(value, code):
+    assert t._icode(value) == code
+
+
+def test_tpr_residues_matches_by_position_in_the_molecule():
+    """gmx_universe: Protein_chain_A (molecule 0), SOL (1, 2), Ion_chain_B
+    (3), one residue each: all are numbered in order from 1, as gmx does,
+    whatever the .tpr states; insertion codes are kept."""
+    kept = {
+        "Protein_chain_A": [t.TprResidue(7, "")],
+        "SOL": [t.TprResidue(598, "")],
+        "Ion_chain_B": [t.TprResidue(42, "B")],
+    }
+    assert t.tpr_residues(gmx_universe(), kept) == [
+        t.TprResidue(1, ""),
+        t.TprResidue(2, ""),
+        t.TprResidue(3, ""),
+        t.TprResidue(4, "B"),
+    ]
+
+
+def test_ions_alone_are_numbered_from_one():
+    """ions.tpr: three NA each stated as 598; gmx writes 1, 2, 3."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        _, residues = t.read_tpr(os.path.join(TPR, "ions.tpr"))
+    assert [r.number for r in residues] == [1, 2, 3]
+
+
+def test_one_molecule_keeps_its_numbers():
+    """one.tpr: a single molecule is never renumbered (gmx keeps them)."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        _, residues = t.read_tpr(os.path.join(TPR, "one.tpr"))
+    assert [r.number for r in residues] == [-11, 33, 34, 34, 10002]
+    assert [r.icode for r in residues] == ["", "", "", "A", ""]
+
+
+def test_a_lone_ion_keeps_its_number():
+    """One molecule in all, of one residue: kept, like gmx."""
+    u = universe(
+        [("NA", "NA", 1, 22.99, 1.0, "Na")], [("NA", 0)], [0]
+    )
+    assert t.tpr_residues(u, {"NA": [t.TprResidue(598, "")]}) == [
+        t.TprResidue(598, "")
+    ]
+
+
+def test_ions_after_negative_numbers_start_at_one():
+    """neg.tpr: P (ALA -5, GLY -4), then two NA stated as 598; gmx writes
+    the NA as 1 and 2, not -3 and -2."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        _, residues = t.read_tpr(os.path.join(TPR, "neg.tpr"))
+    assert [r.number for r in residues] == [-5, -4, 1, 2]
+
+
+def test_tpr_residues_without_a_molecule_type_fails():
+    u = gmx_universe()
+    with pytest.raises(ValueError, match="no residue numbers for"):
+        t.tpr_residues(u, {})
+
+
+def test_tpr_residues_with_too_few_fails():
+    kept = {"Protein_chain_A": [], "SOL": [], "Ion_chain_B": []}
+    with pytest.raises(ValueError, match="states 0 residues"):
+        t.tpr_residues(gmx_universe(), kept)
+
+
+def test_from_universe_wants_one_number_per_residue():
+    u = gmx_universe()
+    with pytest.raises(ValueError, match="1 residue numbers for 4 residues"):
+        t.from_universe(u, [t.TprResidue(1, "")])
+
+
+def test_gromacs_tables_take_the_tpr_s_numbers(tmp_path):
+    """write_gromacs_atom_tables reads the .tpr with read_tpr."""
+    write_xtc(tmp_path / "full.xtc", 15)
+    c.write_gromacs_atom_tables(RESNUM_TPR, str(tmp_path), False)
+    full = t.read_table(str(tmp_path / "full.atoms.tsv"))
+    assert [r.resnum for r in full.rows] == CHAIN_NUMS * 2 + ION_NUMS
+    assert [r.icode for r in full.rows] == CHAIN_CODES * 2 + [""] * 3
+
+
+@needs_gmx
+def test_gromacs_path_table_numbers_match_gmx_s_pdb(tmp_path):
+    """resnum.top + resnum.gro: grompp builds the .tpr, gmx writes
+    full.pdb with the .tpr's numbers (10002 wraps to 2 there), and the
+    table now has the same ones (mdrepo-rs#141)."""
+    for name in ("resnum.top", "resnum.gro"):
+        shutil.copy(os.path.join(TPR, name), tmp_path / name)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        u = mda.Universe(str(tmp_path / "resnum.gro"))
+        with mda.Writer(str(tmp_path / "resnum.xtc"), len(u.atoms)) as w:
+            w.write(u.atoms)
+    r = run(
+        tmp_path,
+        "--top", "resnum.top",
+        "--traj", "resnum.xtc",
+        "--coord", "resnum.gro",
+        "--outdir", "out",
+    )  # fmt: skip
+    assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
+    out = tmp_path / "out"
+    full = t.read_table(str(out / "full.atoms.tsv"))
+    assert [r.resnum for r in full.rows] == CHAIN_NUMS * 2 + ION_NUMS
+    pdb = [
+        (int(line[22:26]), line[26].strip())
+        for line in open(out / "full.pdb")
+        if line.startswith(("ATOM", "HETATM"))
+    ]
+    nums = [r.resnum for r in full.rows]
+    wrap = [n % 10000 if n > 9999 else n for n in nums]
+    assert pdb == list(zip(wrap, [r.icode for r in full.rows]))
