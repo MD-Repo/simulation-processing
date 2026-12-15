@@ -370,6 +370,58 @@ def test_a_prmtop_states_its_atomic_numbers():
     ]
 
 
+def test_a_prmtop_without_residue_numbers_counts_from_1():
+    # ParmEd numbers them from 0; cpptraj's full.pdb from 1
+    s = pmd.load_file(CHAMBER)
+    assert "RESIDUE_NUMBER" not in s.parm_data
+    assert [r.number for r in s.residues] == [0]
+    assert {r.resnum for r in t.full_table(s).rows} == {1}
+
+
+def test_a_prmtop_without_residue_numbers_counts_every_residue(tmp_path):
+    s = three_residue_prmtop(tmp_path)
+    assert "RESIDUE_NUMBER" not in s.parm_data
+    assert [r.number for r in s.residues] == [0, 1, 2]
+    nums = [r.resnum for r in t.full_table(s).rows]
+    assert nums == [a.residue.idx + 1 for a in s.atoms]
+    assert (nums[0], nums[-1]) == (1, 3)
+
+
+def test_a_prmtop_s_own_residue_numbers_are_kept(tmp_path):
+    s = three_residue_prmtop(tmp_path, numbers=[5, 7, 0])
+    assert "RESIDUE_NUMBER" in s.parm_data
+    assert [r.number for r in s.residues] == [5, 7, 0]
+    assert [r.resnum for r in t.full_table(s).rows] == [
+        a.residue.number for a in s.atoms
+    ]
+
+
+def test_a_psf_keeps_its_residue_numbers():
+    s = solvated()
+    assert not hasattr(s, "parm_data")
+    assert [r.resnum for r in t.full_table(s).rows] == [
+        a.residue.number for a in s.atoms
+    ]
+
+
+def three_residue_prmtop(tmp_path, numbers=None):
+    """Three copies of the CHAMBER test molecule, written and read back:
+    what ParmEd makes of an Amber file, with a RESIDUE_NUMBER section only
+    when `numbers` are given. cpptraj writes those numbers in full.pdb, and
+    1, 2, 3 without them (checked with cpptraj 6.4.4, 2026-12-15)."""
+    parm = pmd.amber.ChamberParm.from_structure(
+        pmd.load_file(CHAMBER).copy(pmd.Structure) * 3
+    )
+    if numbers is not None:
+        # ParmEd writes the section from each residue's number
+        for res, n in zip(parm.residues, numbers):
+            res.number = n
+        parm.add_flag("RESIDUE_NUMBER", "10I8", data=numbers)
+    path = str(tmp_path / "three.parm7")
+    parm.save(path)
+    return pmd.load_file(path)
+
+
 def test_parmed_element_of_an_extra_point_is_empty():
     a = pmd.Atom(name="EP", atomic_number=0)
     assert t.parmed_element(a) == ""

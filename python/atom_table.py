@@ -177,6 +177,17 @@ def states_atomic_numbers(structure) -> bool:
     return all(z > 0 for z in data["ATOMIC_NUMBER"])
 
 
+def residue_numbers(structure) -> list[int]:
+    """Each atom's residue number. ParmEd numbers an Amber prmtop's residues
+    from 0 (their position) unless it has a RESIDUE_NUMBER section, while
+    cpptraj writes them from 1 in full.pdb, so such a prmtop is numbered
+    from 1 here too (mdrepo-rs#141)."""
+    parm_data = getattr(structure, "parm_data", None)
+    if parm_data is not None and "RESIDUE_NUMBER" not in parm_data:
+        return [a.residue.idx + 1 for a in structure.atoms]
+    return [int(a.residue.number) for a in structure.atoms]
+
+
 def from_parmed(structure) -> Topology:
     """A ParmEd structure (prmtop, psf) as a Topology."""
     atoms = structure.atoms
@@ -188,7 +199,7 @@ def from_parmed(structure) -> Topology:
     return Topology(
         names=[a.name for a in atoms],
         resnames=[a.residue.name for a in atoms],
-        resnums=[int(a.residue.number) for a in atoms],
+        resnums=residue_numbers(structure),
         icodes=[(a.residue.insertion_code or "").strip() for a in atoms],
         residues=[a.residue.idx for a in atoms],
         chains=[(a.residue.chain or "").strip() for a in atoms],
