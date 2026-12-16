@@ -236,3 +236,231 @@ def test_main_writes_serials_and_summary(tmp_path, monkeypatch, capsys):
     assert summary["source"] == "guessed"
     assert summary["num_bonds"] == 3
     assert "3 bonds for 4 atoms" in capsys.readouterr().out
+
+
+# --------------------------------------------------
+# Atoms from the per-atom table + frame 1 of the .xtc (mdrepo-rs#141)
+
+
+def table_text(atoms, residue_index=None):
+    """atom_table.py's text. atoms: (name, resname, resid, element, x, y,
+    z); residue_index per atom (default: a new one at each change of
+    resid or resname)"""
+
+    import atom_table
+
+    lines = [
+        atom_table.MAGIC,
+        "# elements: mass",
+        "\t".join(atom_table.COLUMNS),
+    ]
+    prev, ri = None, 0
+    for k, (name, resname, resid, element, *_xyz) in enumerate(atoms, 1):
+        if residue_index is None:
+            if (resid, resname) != prev:
+                ri += 1
+                prev = (resid, resname)
+        else:
+            ri = residue_index[k - 1]
+        lines.append(
+            f"{k}\t{k}\t{name}\t{resname}\t{resid}\t\t{ri}\tA\t\t1\t"
+            f"{element}\t0\t0\t1"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def write_xtc(path, atoms, box=None):
+    """One frame of the atoms' coordinates (A); a cubic box, or none"""
+
+    import MDAnalysis as mda
+    import numpy as np
+
+    u = mda.Universe.empty(len(atoms), trajectory=True)
+    u.atoms.positions = np.array([a[4:7] for a in atoms], dtype=np.float32)
+    u.dimensions = (
+        [box, box, box, 90, 90, 90] if box else [0, 0, 0, 90, 90, 90]
+    )
+    with mda.Writer(str(path), len(atoms)) as w:
+        w.write(u.atoms)
+    return str(path)
+
+
+def tables(tmp_path, atoms, box=None, residue_index=None, xtc_atoms=None):
+    """full.atoms.tsv and full.xtc for `atoms`"""
+
+    tsv = write(tmp_path, "full.atoms.tsv", table_text(atoms, residue_index))
+    xtc = write_xtc(tmp_path / "full.xtc", xtc_atoms or atoms, box)
+    return tsv, xtc
+
+
+# --------------------------------------------------
+def test_tables_give_the_same_bonds_as_the_pdb(tmp_path):
+    top_atoms = (
+        [("A", "1", "LIG", n) for n in ("C1", "C2", "O1", "HO1")]
+        + WATER_PSF
+        + [("I", "3", "NA", "NA")]
+    )
+    bonds = [(1, 2), (2, 3), (3, 4), (5, 6), (5, 7), (6, 7)]
+    psf = write(tmp_path, "sys.psf", psf_text(top_atoms, bonds))
+    pdb = write(tmp_path, "full.pdb", pdb_text(LIG + NA))
+    tsv, xtc = tables(tmp_path, LIG + NA)
+
+    a, b = eb.extract(pdb, [psf]), eb.extract_tables(tsv, xtc, [psf])
+    assert (b.source, b.source_file, b.bonds) == ("psf", "sys.psf", a.bonds)
+    assert (b.num_atoms, b.dropped, b.warnings) == (5, {"TIP3": 1}, [])
+    assert (b.guess_missing, b.guess_extra) == (0, 0)
+    assert (a.atoms_from, b.atoms_from) == (
+        "full.pdb",
+        "full.atoms.tsv + full.xtc",
+    )
+
+
+# --------------------------------------------------
+def test_a_long_table_name_maps_as_the_pdbs_cut_one_does(tmp_path):
+    """The topology's 5-letter name, whole in the table and cut to four in
+    the pdb: both map (names are matched on four characters)"""
+
+    lig = [("C1ABC", "LIG", 1, "C", 0.0, 0.0, 0.0), LIG[1], LIG[2], LIG[3]]
+    top_atoms = [("A", "1", "LIG", n) for n in ("C1ABC", "C2", "O1", "HO1")]
+    psf = write(
+        tmp_path, "sys.psf", psf_text(top_atoms, [(1, 2), (2, 3), (3, 4)])
+    )
+    cut = [("C1AB",) + lig[0][1:]] + lig[1:]
+    pdb = write(tmp_path, "full.pdb", pdb_text(cut))
+    tsv, xtc = tables(tmp_path, lig)
+
+    a, b = eb.extract(pdb, [psf]), eb.extract_tables(tsv, xtc, [psf])
+    assert (a.source, b.source) == ("psf", "psf")
+    assert a.bonds == b.bonds == [(0, 1), (1, 2), (2, 3)]
+
+
+# --------------------------------------------------
+def test_residue_index_tells_apart_two_residues_with_one_number(tmp_path):
+    """Two LIG residues both numbered 1 (as past a wrap): the table's
+    residue_index keeps them two residues, which map onto the topology's
+    two"""
+
+    second = [(n, r, 1, e, x, y + 10.0, z) for n, r, _, e, x, y, z in LIG]
+    atoms = LIG + second
+    names = ("C1", "C2", "O1", "HO1")
+    top_atoms = [("A", "1", "LIG", n) for n in names] + [
+        ("A", "2", "LIG", n) for n in names
+    ]
+    bonds = [(1, 2), (2, 3), (3, 4), (5, 6), (6, 7), (7, 8)]
+    psf = write(tmp_path, "sys.psf", psf_text(top_atoms, bonds))
+    tsv, xtc = tables(tmp_path, atoms, residue_index=[1] * 4 + [2] * 4)
+
+    b = eb.extract_tables(tsv, xtc, [psf])
+    assert b.source == "psf"
+    assert b.bonds == [(0, 1), (1, 2), (2, 3), (4, 5), (5, 6), (6, 7)]
+
+
+# --------------------------------------------------
+def test_table_elements_upper_case_and_a_blank_one_from_the_name(tmp_path):
+    atoms = [
+        ("NA", "NA", 1, "Na", 0.0, 0.0, 0.0),
+        ("CL1", "LIG", 2, "", 5.0, 0.0, 0.0),
+        ("XX", "LIG", 2, "N", 6.4, 0.0, 0.0),
+    ]
+    tsv, xtc = tables(tmp_path, atoms)
+    got, residues, box = eb.read_table_atoms(tsv, xtc)
+    assert [a.element for a in got] == ["NA", "CL", "N"]
+    assert [(r.name, len(r.atoms)) for r in residues] == [
+        ("NA", 1),
+        ("LIG", 2),
+    ]
+    assert box is None  # the xtc has no box
+    assert got[2].xyz == pytest.approx((6.4, 0.0, 0.0), abs=0.001)
+
+
+# --------------------------------------------------
+def test_the_xtc_box_is_used_for_the_guess(tmp_path):
+    atoms = [
+        ("C1", "LIG", 1, "C", 0.2, 5.0, 5.0),
+        ("C2", "LIG", 1, "C", 18.7, 5.0, 5.0),
+    ]  # 1.5 A apart through x
+    tsv, xtc = tables(tmp_path, atoms, box=20.0)
+    _, _, box = eb.read_table_atoms(tsv, xtc)
+    assert list(box) == pytest.approx([20, 20, 20, 90, 90, 90])
+    assert eb.extract_tables(tsv, xtc, []).bonds == [(0, 1)]
+    # without the box they are 18.5 A apart
+    (tmp_path / "nobox").mkdir()
+    tsv, xtc = tables(tmp_path / "nobox", atoms)
+    assert eb.extract_tables(tsv, xtc, []).bonds == []
+
+
+# --------------------------------------------------
+def test_a_long_bond_warning_names_the_xtc(tmp_path):
+    top_atoms = [("A", "1", "LIG", n) for n in ("C1", "C2")]
+    psf = write(tmp_path, "sys.psf", psf_text(top_atoms, [(1, 2)]))
+    atoms = [LIG[0], ("C2", "LIG", 1, "C", 3.0, 0.0, 0.0)]
+    tsv, xtc = tables(tmp_path, atoms)
+    b = eb.extract_tables(tsv, xtc, [psf])
+    assert b.long_bonds == 1
+    assert any(
+        w.endswith("longer than 2.2 A in full.xtc") for w in b.warnings
+    )
+
+
+# --------------------------------------------------
+def test_table_and_xtc_atom_counts_must_agree(tmp_path):
+    tsv, xtc = tables(tmp_path, LIG, xtc_atoms=LIG[:3])
+    with pytest.raises(
+        ValueError, match="full.xtc has 3 atoms, full.atoms.tsv 4"
+    ):
+        eb.read_table_atoms(tsv, xtc)
+
+
+# --------------------------------------------------
+def test_main_from_tables_writes_serials_and_summary(
+    tmp_path, monkeypatch, capsys
+):
+    tsv, xtc = tables(tmp_path, LIG)
+    out, js = str(tmp_path / "bonds.tsv"), str(tmp_path / "bonds.json")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["extract_bonds.py", "-a", tsv, "-x", xtc, "-o", out, "-s", js],
+    )
+    eb.main()
+    assert open(out).read() == "1\t2\n2\t3\n3\t4\n"
+    summary = json.load(open(js))
+    assert summary["atoms_from"] == "full.atoms.tsv + full.xtc"
+    assert summary["num_bonds"] == 3
+    assert "3 bonds for 4 atoms" in capsys.readouterr().out
+
+
+# --------------------------------------------------
+@pytest.mark.parametrize(
+    "flags, message",
+    [
+        ([], "give --pdb, or --atoms and --xtc"),
+        (
+            ["-p", "PDB", "-a", "TSV", "-x", "XTC"],
+            "give --pdb, or --atoms and --xtc",
+        ),
+        (["-a", "TSV"], "--atoms and --xtc go together"),
+        (["-x", "XTC"], "--atoms and --xtc go together"),
+        (["-a", "TSV", "-x", "MISSING"], "No such file"),
+    ],
+)
+def test_the_atoms_come_from_one_place(
+    tmp_path, monkeypatch, capsys, flags, message
+):
+    tsv, xtc = tables(tmp_path, LIG)
+    pdb = write(tmp_path, "full.pdb", pdb_text(LIG))
+    sub = {
+        "PDB": pdb,
+        "TSV": tsv,
+        "XTC": xtc,
+        "MISSING": str(tmp_path / "no.xtc"),
+    }
+    argv = [sub.get(f, f) for f in flags]
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["extract_bonds.py", *argv, "-o", "o.tsv", "-s", "s.json"],
+    )
+    with pytest.raises(SystemExit):
+        eb.get_args()
+    assert message in capsys.readouterr().err
