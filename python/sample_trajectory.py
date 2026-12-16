@@ -9,9 +9,11 @@ import argparse
 import math
 import os
 import sys
-from typing import NamedTuple
+from typing import NamedTuple, Optional
 
 import MDAnalysis as mda
+
+import atom_table
 
 END_SAMPLE_FROM = 1000
 TOTAL_FRAMES = 100
@@ -21,7 +23,7 @@ class Args(NamedTuple):
     """Command-line arguments"""
 
     trajectory: str
-    structure: str
+    structure: Optional[str]
     outfile: str
 
 
@@ -45,9 +47,10 @@ def get_args() -> Args:
     parser.add_argument(
         "-s",
         "--structure",
-        help="Structure file",
+        help="Structure file. Not needed: the trajectory holds all this "
+        "uses (mdrepo-rs#141 part 3)",
         metavar="FILE",
-        required=True,
+        default=None,
     )
 
     parser.add_argument(
@@ -61,6 +64,16 @@ def get_args() -> Args:
         structure=args.structure,
         outfile=args.outfile,
     )
+
+
+# --------------------------------------------------
+def load(structure: Optional[str], xtc: str) -> mda.Universe:
+    """The trajectory, with the structure file when one is given; else from
+    the xtc alone, which has every coordinate this writes"""
+
+    if structure:
+        return mda.Universe(structure, xtc)
+    return atom_table.universe(xtc)
 
 
 # --------------------------------------------------
@@ -128,7 +141,7 @@ def main() -> None:
     args = get_args()
 
     try:
-        trajectory = mda.Universe(args.structure, args.trajectory)
+        trajectory = load(args.structure, args.trajectory)
     except Exception as e:
         die(f"failed to load universe: {type(e).__name__}: {e}", args)
 
@@ -201,7 +214,7 @@ def main() -> None:
     want = len(sampled_frames)
     try:
         written = 0
-        for step in mda.Universe(args.structure, tmp_out).trajectory:
+        for step in load(args.structure, tmp_out).trajectory:
             _ = step.positions[0]
             written += 1
     except Exception as e:

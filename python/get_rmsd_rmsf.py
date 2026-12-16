@@ -10,7 +10,9 @@ import json
 import MDAnalysis as mda
 import sys
 from MDAnalysis.analysis import rms
-from typing import List, NamedTuple
+from typing import List, NamedTuple, Optional
+
+import atom_table
 
 MAX_RMSD = 500
 MAX_RMSF = 500
@@ -19,7 +21,8 @@ MAX_RMSF = 500
 class Args(NamedTuple):
     """Command-line arguments"""
 
-    structure: str
+    structure: Optional[str]
+    atoms: Optional[str]
     trajectory: str
     out_file: str
 
@@ -33,12 +36,19 @@ def get_args() -> Args:
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
 
-    parser.add_argument(
+    inputs = parser.add_mutually_exclusive_group(required=True)
+    inputs.add_argument(
         "-s",
         "--structure",
         help="Structure file",
         metavar="FILE",
-        required=True,
+    )
+    inputs.add_argument(
+        "-a",
+        "--atoms",
+        help="The trajectory's atom table (minimal.atoms.tsv), in place of "
+        "a structure file (mdrepo-rs#141 part 3)",
+        metavar="TSV",
     )
 
     parser.add_argument(
@@ -61,6 +71,7 @@ def get_args() -> Args:
 
     return Args(
         structure=args.structure,
+        atoms=args.atoms,
         trajectory=args.trajectory,
         out_file=args.out_file,
     )
@@ -160,7 +171,10 @@ def main() -> None:
     """Make a jazz noise here"""
 
     args = get_args()
-    universe = mda.Universe(args.structure, args.trajectory)
+    if args.atoms:
+        universe = atom_table.universe(args.trajectory, args.atoms)
+    else:
+        universe = mda.Universe(args.structure, args.trajectory)
     traj = analysis_atoms(universe)
 
     # Check the ceilings against every value, and decimate only on the way
