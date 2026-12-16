@@ -19,7 +19,9 @@ import sys
 
 import pytest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(
+    0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import trajframes as tf  # noqa: E402
@@ -58,7 +60,9 @@ def frame_coords(path):
                 real = 8 if run.frames[i].wide else 4
                 fh.seek(a + tf.TRR_FIXED_HEADER + 2 * real + 9 * real)
                 out.append(
-                    struct.unpack(">" + ("d" if real == 8 else "f"), fh.read(real))[0]
+                    struct.unpack(
+                        ">" + ("d" if real == 8 else "f"), fh.read(real)
+                    )[0]
                 )
             else:
                 fh.seek(a + 4)
@@ -71,7 +75,10 @@ def test_identify_by_the_first_bytes(tmp_path):
     assert tf.identify(write(tmp_path, "a.xtc", tb.xtc([0.0]))) == "xtc"
     assert tf.identify(write(tmp_path, "a.trr", tb.trr([0.0]))) == "trr"
     assert tf.identify(write(tmp_path, "a.dcd", tb.dcd(3, 1))) == "dcd"
-    assert tf.identify(write(tmp_path, "b.dcd", tb.dcd(3, 1, little=False))) == "dcd"
+    assert (
+        tf.identify(write(tmp_path, "b.dcd", tb.dcd(3, 1, little=False)))
+        == "dcd"
+    )
     assert tf.identify(write(tmp_path, "a.txt", b"hello world")) is None
     d = tmp_path / "run_trj"
     d.mkdir()
@@ -82,7 +89,9 @@ def test_identify_by_the_first_bytes(tmp_path):
 def test_walkers_find_every_frame_and_its_stamp(tmp_path):
     x = run_of(write(tmp_path, "a.xtc", tb.xtc([0.0, 10.0, 20.0])))
     assert x.times == [0.0, 10.0, 20.0] and x.skip == tf.XTC_HEADER
-    assert [f.start for f in x.frames] == [0, 92, 184] and x.frames[-1].end == 276
+    assert [f.start for f in x.frames] == [0, 92, 184] and x.frames[
+        -1
+    ].end == 276
 
     t = run_of(write(tmp_path, "a.trr", tb.trr([0.0, 5.0], double=True)))
     assert t.times == [0.0, 5.0] and all(f.wide for f in t.frames)
@@ -194,7 +203,9 @@ def test_rescale_rewrites_an_amber_netcdf_time_variable(tmp_path):
 
     with netcdf_file(p, "r") as f:
         assert f.variables["time"][:].tolist() == pytest.approx([1, 2, 3])
-        assert f.variables["coordinates"][:].flatten().tolist() == list(range(18))
+        assert f.variables["coordinates"][:].flatten().tolist() == list(
+            range(18)
+        )
 
 
 def test_rescale_refuses_a_netcdf_time_in_nanoseconds(tmp_path):
@@ -216,7 +227,9 @@ def test_rescale_rewrites_an_hdf5_time_dataset_compressed_or_not(tmp_path):
     p = str(tmp_path / "a.h5")
     with h5py.File(p, "w") as f:
         f.create_dataset("coordinates", data=np.zeros((3, 2, 3), np.float32))
-        t = f.create_dataset("time", data=np.array([0.001, 0.002, 0.003], np.float32))
+        t = f.create_dataset(
+            "time", data=np.array([0.001, 0.002, 0.003], np.float32)
+        )
         t.attrs["units"] = "picoseconds"
     assert tf.identify(p) == "hdf5"
     assert rescale_times.rescale(p, 1000) == {"format": "hdf5", "frames": 3}
@@ -265,7 +278,9 @@ def test_rescale_rewrites_an_hdf5_time_dataset_compressed_or_not(tmp_path):
 def test_set_dcd_spacing_rewrites_the_time_step(tmp_path):
     p = write(tmp_path, "a.dcd", tb.dcd(3, 2, delta=1.0, nsavc=1))
     report = set_dcd_spacing.set_spacing(p, 100)
-    assert report["placeholder"] and report["was_ps"] == pytest.approx(tf.AKMA_PS)
+    assert report["placeholder"] and report["was_ps"] == pytest.approx(
+        tf.AKMA_PS
+    )
     with open(p, "rb") as fh:
         h = tf.read_dcd_header(fh, "a.dcd")
     assert h.declared_ps_per_frame() == pytest.approx(100, rel=1e-6)
@@ -294,7 +309,9 @@ def test_cut_regroups_whole_frames(tmp_path, fmt):
         run = tf.read_run(o)
         assert len(run.frames) == 2
         if fmt == "dcd":
-            assert run.dcd.nset == 2, "the header states the frames that follow it"
+            assert (
+                run.dcd.nset == 2
+            ), "the header states the frames that follow it"
 
 
 def test_cut_refuses_frames_that_do_not_divide(tmp_path):
@@ -309,7 +326,9 @@ def test_join_drops_the_frame_a_segment_repeats(tmp_path):
     # The second segment begins with the frame the first ended on: same
     # time, same coordinates.
     b = write(
-        tmp_path, "md.part0002.xtc", tb.xtc([20.0, 30.0, 40.0], coord=lambda f: f + 3)
+        tmp_path,
+        "md.part0002.xtc",
+        tb.xtc([20.0, 30.0, 40.0], coord=lambda f: f + 3),
     )
     out = str(tmp_path / "md.xtc")
 
@@ -347,10 +366,20 @@ def test_split_cuts_at_resets_and_drops_repeated_frames(tmp_path):
     times = [0.0, 10.0, 20.0, 0.0, 10.0, 10.0, 20.0]
     p = write(tmp_path, "clones.xtc", tb.xtc(times))
 
-    report = split_at_resets.split(p, str(tmp_path / "out" / "clones_{k}of{n}.xtc"))
+    report = split_at_resets.split(
+        p, str(tmp_path / "out" / "clones_{k}of{n}.xtc")
+    )
 
-    assert report["split"] and report["frames"] == [3, 3] and report["dropped"] == 1
-    assert report["resets"] == 1 and report["repeated"] == 1 and report["overlaps"] == 0
+    assert (
+        report["split"]
+        and report["frames"] == [3, 3]
+        and report["dropped"] == 1
+    )
+    assert (
+        report["resets"] == 1
+        and report["repeated"] == 1
+        and report["overlaps"] == 0
+    )
     assert [os.path.basename(x) for x in report["pieces"]] == [
         "clones_1of2.xtc",
         "clones_2of2.xtc",
@@ -371,7 +400,9 @@ def test_split_leaves_out_replayed_frames_after_an_overlap(tmp_path):
     p = write(tmp_path, "resumed.xtc", tb.xtc(times))
     report = split_at_resets.split(p, str(tmp_path / "r_{k}of{n}.xtc"))
     assert (
-        report["frames"] == [5] and report["dropped"] == 2 and report["overlaps"] == 1
+        report["frames"] == [5]
+        and report["dropped"] == 2
+        and report["overlaps"] == 1
     )
     assert frame_coords(report["pieces"][0]) == [1, 2, 3, 4, 7]
 
@@ -384,7 +415,9 @@ def test_split_with_nothing_to_split_writes_nothing(tmp_path):
     assert list(tmp_path.glob("one_*")) == []
 
 
-def test_split_refuses_a_backward_step_to_a_time_never_kept_and_a_dcd(tmp_path):
+def test_split_refuses_a_backward_step_to_a_time_never_kept_and_a_dcd(
+    tmp_path,
+):
     p = write(tmp_path, "odd.xtc", tb.xtc([0.0, 10.0, 20.0, 15.0, 30.0]))
     with pytest.raises(tf.BadTrajectory, match="backward time step"):
         split_at_resets.split(p, str(tmp_path / "odd_{k}of{n}.xtc"))
@@ -429,10 +462,15 @@ def test_join_refuses_dcds_sampled_differently(tmp_path):
     b = write(tmp_path, "b.dcd", tb.dcd(3, 2, nsavc=5, coord=lambda f: f + 3))
     with pytest.raises(tf.BadTrajectory, match="every 1 steps .* every 5"):
         join_trajectories.join([a, b], str(tmp_path / "ab.dcd"))
-    c = write(tmp_path, "c.dcd", tb.dcd(3, 2, delta=40.9096, coord=lambda f: f + 3))
+    c = write(
+        tmp_path, "c.dcd", tb.dcd(3, 2, delta=40.9096, coord=lambda f: f + 3)
+    )
     with pytest.raises(tf.BadTrajectory, match="40.9096"):
         join_trajectories.join([a, c], str(tmp_path / "ac.dcd"))
-    assert not (tmp_path / "ab.dcd").exists() and not (tmp_path / "ac.dcd").exists()
+    assert (
+        not (tmp_path / "ab.dcd").exists()
+        and not (tmp_path / "ac.dcd").exists()
+    )
 
 
 def test_cut_refuses_one_file_named_for_two_pieces(tmp_path):
@@ -440,7 +478,9 @@ def test_cut_refuses_one_file_named_for_two_pieces(tmp_path):
     x = str(tmp_path / "x.xtc")
     with pytest.raises(ValueError, match="named for two pieces"):
         cut_replicates.cut(a, [x, x])
-    with pytest.raises(ValueError, match="are one file, named for two pieces"):
+    with pytest.raises(
+        ValueError, match="are one file, named for two pieces"
+    ):
         cut_replicates.cut(a, [x, str(tmp_path / "sub" / ".." / "x.xtc")])
     assert not os.path.exists(x)
 
@@ -469,7 +509,9 @@ def test_join_does_not_drop_a_frame_on_a_matching_placeholder_stamp(tmp_path):
     assert frame_coords(out) == [1, 2, 3, 4, 5]
 
 
-def test_an_output_that_names_an_input_is_refused_and_the_input_kept(tmp_path):
+def test_an_output_that_names_an_input_is_refused_and_the_input_kept(
+    tmp_path,
+):
     a = write(tmp_path, "a.xtc", tb.xtc([0.0, 10.0]))
     b = write(tmp_path, "b.xtc", tb.xtc([20.0, 30.0], coord=lambda f: f + 3))
     with pytest.raises(tf.BadTrajectory, match="cannot be written over"):
@@ -481,7 +523,9 @@ def test_an_output_that_names_an_input_is_refused_and_the_input_kept(tmp_path):
 
 
 def test_a_failed_run_removes_only_what_it_created(tmp_path):
-    a = write(tmp_path, "a.xtc", tb.xtc([0.0, 10.0, 20.0]))  # 3 frames: no even cut
+    a = write(
+        tmp_path, "a.xtc", tb.xtc([0.0, 10.0, 20.0])
+    )  # 3 frames: no even cut
     pre = tmp_path / "pre.xtc"
     pre.write_bytes(b"not ours")
     r = subprocess.run(

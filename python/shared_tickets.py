@@ -78,7 +78,9 @@ def label(string: Optional[str]) -> str:
 
 
 # --------------------------------------------------
-def mint_read_ticket(session, path: str, expires_at: datetime.datetime) -> str:
+def mint_read_ticket(
+    session, path: str, expires_at: datetime.datetime
+) -> str:
     """Issue an unlimited-use read ticket on path that ends at expires_at
 
     The expiry is set straight after the ticket is made. If anything after

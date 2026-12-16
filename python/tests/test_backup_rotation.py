@@ -82,8 +82,13 @@ def test_slot_re_matches_only_rotation_slots():
     for name in ("mdrepo.01.sql.gz", "mdrepo.05.sql.gz", "mdrepo.31.sql.gz"):
         assert SLOT_RE.match(name), name
 
-    for name in ("mdrepo.latest.sql.gz", "archive.mdrepo.2026-09-01.sql.gz",
-                 "mdrepo.00.sql.gz", "mdrepo.32.sql.gz", "mdrepo.5.sql.gz"):
+    for name in (
+        "mdrepo.latest.sql.gz",
+        "archive.mdrepo.2026-09-01.sql.gz",
+        "mdrepo.00.sql.gz",
+        "mdrepo.32.sql.gz",
+        "mdrepo.5.sql.gz",
+    ):
         assert not SLOT_RE.match(name), name
 
 
@@ -166,7 +171,6 @@ def test_young_collection_is_not_all_holes():
 
 # --------------------------------------------------
 def test_empty_collection_is_a_problem():
-    """No slots at all is not "nothing to check\""""
+    """No slots at all is not "nothing to check\" """
 
     assert check_rotation({}, date(2026, 9, 9), quiet) == 1
-

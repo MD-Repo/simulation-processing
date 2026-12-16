@@ -51,7 +51,9 @@ from process_bundles2 import append_record, load_record
 
 DATA_DIR_DEFAULT = "/media/volume/mdrepo_bd/ddd/data"
 WORK_DIR_DEFAULT = "/media/volume/mdrepo_bd/ddd/work"
-FIX_SMILES_DEFAULT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fix_ligand_smiles.py")
+FIX_SMILES_DEFAULT = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "fix_ligand_smiles.py"
+)
 TABLE_DEFAULT = os.path.expanduser("~/pdbbind_ligand_smiles.tsv")
 SCRIPT_DIR_DEFAULT = "/media/volume/mdrepo_bd/simulation-processing/python"
 UV_DEFAULT = "/home/user13/.local/bin/uv"
@@ -85,52 +87,98 @@ def get_args() -> Args:
         "prod wave -- no processing, no DB, no push.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    parser.add_argument("-d", "--data-dir", default=DATA_DIR_DEFAULT,
-                        metavar="DIR", help="Local <name>.tgz source")
-    parser.add_argument("-w", "--work-dir", default=WORK_DIR_DEFAULT,
-                        metavar="DIR",
-                        help="Parent for the per-bundle scratch dirs this "
-                        "creates and removes; bundles unpacked here are NOT "
-                        "reused, since their inference predates the "
-                        "element-column correction")
-    parser.add_argument("-s", "--survey-tsv", required=True, metavar="TSV",
-                        help="survey_bundles.py output")
-    parser.add_argument("--go-classes", nargs="+",
-                        default=list(GO_CLASSES_DEFAULT), metavar="CLASS")
-    parser.add_argument("-r", "--record", default=None, metavar="PATH",
-                        help="Append-only verdict TSV (default: "
-                        "<work-dir>/../logs/preflight/ligands.tsv)")
-    parser.add_argument("--fix-smiles", default=FIX_SMILES_DEFAULT,
-                        metavar="PATH")
-    parser.add_argument("--smiles-table", default=TABLE_DEFAULT,
-                        metavar="TSV")
-    parser.add_argument("--script-dir", default=SCRIPT_DIR_DEFAULT,
-                        metavar="DIR", help="Where mol_id.py lives")
+    parser.add_argument(
+        "-d",
+        "--data-dir",
+        default=DATA_DIR_DEFAULT,
+        metavar="DIR",
+        help="Local <name>.tgz source",
+    )
+    parser.add_argument(
+        "-w",
+        "--work-dir",
+        default=WORK_DIR_DEFAULT,
+        metavar="DIR",
+        help="Parent for the per-bundle scratch dirs this "
+        "creates and removes; bundles unpacked here are NOT "
+        "reused, since their inference predates the "
+        "element-column correction",
+    )
+    parser.add_argument(
+        "-s",
+        "--survey-tsv",
+        required=True,
+        metavar="TSV",
+        help="survey_bundles.py output",
+    )
+    parser.add_argument(
+        "--go-classes",
+        nargs="+",
+        default=list(GO_CLASSES_DEFAULT),
+        metavar="CLASS",
+    )
+    parser.add_argument(
+        "-r",
+        "--record",
+        default=None,
+        metavar="PATH",
+        help="Append-only verdict TSV (default: "
+        "<work-dir>/../logs/preflight/ligands.tsv)",
+    )
+    parser.add_argument(
+        "--fix-smiles", default=FIX_SMILES_DEFAULT, metavar="PATH"
+    )
+    parser.add_argument(
+        "--smiles-table", default=TABLE_DEFAULT, metavar="TSV"
+    )
+    parser.add_argument(
+        "--script-dir",
+        default=SCRIPT_DIR_DEFAULT,
+        metavar="DIR",
+        help="Where mol_id.py lives",
+    )
     parser.add_argument("--uv", default=UV_DEFAULT, metavar="PATH")
-    parser.add_argument("-p", "--parallel", type=int, default=12,
-                        metavar="INT",
-                        help="This touches no shared resource, so it is "
-                        "bounded by local CPU only")
+    parser.add_argument(
+        "-p",
+        "--parallel",
+        type=int,
+        default=12,
+        metavar="INT",
+        help="This touches no shared resource, so it is "
+        "bounded by local CPU only",
+    )
     parser.add_argument("--limit", type=int, default=None, metavar="INT")
     parser.add_argument(
-        "--allow-name-mismatch", action="store_true",
+        "--allow-name-mismatch",
+        action="store_true",
         help="Pass --allow-name-mismatch to fix_ligand_smiles.py, so the "
         "table's SMILES is written even where its ligand name disagrees "
         "with the TOML's. Safe HERE because this is the judge: the verdict "
         "compares that SMILES against the molecule in the bundle's own "
         "coordinates. Its block/flag/pass TSV is what bulk_process_local.py "
         "--preflight takes, and that is the only way the same flag may "
-        "reach a real run")
+        "reach a real run",
+    )
     args = parser.parse_args()
 
     record = args.record or os.path.join(
         os.path.dirname(os.path.abspath(args.work_dir)),
-        "logs", "preflight", "ligands.tsv",
+        "logs",
+        "preflight",
+        "ligands.tsv",
     )
     return Args(
-        args.data_dir, args.work_dir, args.survey_tsv,
-        tuple(args.go_classes), record, args.fix_smiles, args.smiles_table,
-        args.script_dir, args.uv, args.parallel, args.limit,
+        args.data_dir,
+        args.work_dir,
+        args.survey_tsv,
+        tuple(args.go_classes),
+        record,
+        args.fix_smiles,
+        args.smiles_table,
+        args.script_dir,
+        args.uv,
+        args.parallel,
+        args.limit,
         args.allow_name_mismatch,
     )
 
@@ -197,8 +245,13 @@ def fill_smiles(local_dir: str, args: Args) -> None:
     """Run the same SMILES fill the real driver does, so the declared value
     compared here is the one that would actually be imported."""
 
-    cmd = [sys.executable, args.fix_smiles, local_dir,
-           "--table", args.smiles_table]
+    cmd = [
+        sys.executable,
+        args.fix_smiles,
+        local_dir,
+        "--table",
+        args.smiles_table,
+    ]
     if args.allow_name_mismatch:
         cmd.append("--allow-name-mismatch")
     subprocess.run(cmd, capture_output=True, text=True, timeout=300)
@@ -215,9 +268,18 @@ def infer_from_structure(
     """
 
     proc = subprocess.run(
-        [args.uv, "run", os.path.join(args.script_dir, "mol_id.py"),
-         "both", pdb_path, "--outfile", out_json],
-        capture_output=True, text=True, cwd=args.script_dir,
+        [
+            args.uv,
+            "run",
+            os.path.join(args.script_dir, "mol_id.py"),
+            "both",
+            pdb_path,
+            "--outfile",
+            out_json,
+        ],
+        capture_output=True,
+        text=True,
+        cwd=args.script_dir,
         timeout=MOL_ID_TIMEOUT,
     )
     if not os.path.isfile(out_json):
@@ -227,10 +289,12 @@ def infer_from_structure(
         )
 
     import json
+
     with open(out_json, encoding="utf-8") as fh:
         inferred = json.load(fh)
     return [
-        lig.get("structure", {}).get("smiles") for lig in inferred
+        lig.get("structure", {}).get("smiles")
+        for lig in inferred
         if lig.get("structure", {}).get("smiles")
     ]
 
@@ -241,7 +305,8 @@ def declared_smiles(meta_path: str) -> Tuple[Sequence[str], Optional[str]]:
 
     meta = toml.load(meta_path)
     declared = [
-        lig.get("smiles") for lig in meta.get("ligands", [])
+        lig.get("smiles")
+        for lig in meta.get("ligands", [])
         if lig.get("smiles")
     ]
     return declared, meta.get("structure_file_name")
@@ -305,7 +370,11 @@ def check_one(args: Args, name: str) -> Tuple[str, str, str]:
         try:
             local = extract_small(tgz, tmp)
         except (tarfile.TarError, EOFError, OSError) as e:
-            return name, "error", " ".join(f"corrupt tarball: {e}".split())[:300]
+            return (
+                name,
+                "error",
+                " ".join(f"corrupt tarball: {e}".split())[:300],
+            )
         if local is None:
             return name, "error", "no mdrepo-metadata.toml in tarball"
 
@@ -324,10 +393,14 @@ def check_one(args: Args, name: str) -> Tuple[str, str, str]:
 
         globs = wildcard_file_references(os.path.join(local, METADATA_NAME))
         if globs:
-            return name, "error", (
-                "wildcard in referenced filename, globs are not expanded: "
-                + "; ".join(globs)
-            )[:300]
+            return (
+                name,
+                "error",
+                (
+                    "wildcard in referenced filename, globs are not expanded: "
+                    + "; ".join(globs)
+                )[:300],
+            )
 
         pdb = os.path.join(local, structure or "Pro_lig.pdb")
         if not os.path.isfile(pdb):
@@ -343,17 +416,23 @@ def check_one(args: Args, name: str) -> Tuple[str, str, str]:
         try:
             candidates = infer_from_structure(
                 corrected if fixes else pdb,
-                os.path.join(tmp, "inferred.json"), args,
+                os.path.join(tmp, "inferred.json"),
+                args,
             )
         except subprocess.TimeoutExpired:
             return name, "error", "mol_id.py timed out"
         except (RuntimeError, ValueError, OSError) as e:
-            return name, "error", " ".join(f"inference failed: {e}".split())[:300]
+            return (
+                name,
+                "error",
+                " ".join(f"inference failed: {e}".split())[:300],
+            )
 
         verdict, detail = ligand_check.check(declared, candidates, pdb)
         if fixes:
-            detail = (f"[element-corrected: {' '.join(fixes[:3])}] "
-                      f"{detail}").strip()
+            detail = (
+                f"[element-corrected: {' '.join(fixes[:3])}] " f"{detail}"
+            ).strip()
         return name, verdict, detail
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -369,8 +448,11 @@ def main() -> None:
     if args.limit:
         bundles = bundles[: args.limit]
 
-    print(f"{stamp()} vetting {len(bundles):,} bundle(s), "
-          f"{args.parallel} at a time -- no DB, no push", flush=True)
+    print(
+        f"{stamp()} vetting {len(bundles):,} bundle(s), "
+        f"{args.parallel} at a time -- no DB, no push",
+        flush=True,
+    )
 
     tally: Dict[str, int] = {}
     done = 0
@@ -388,12 +470,17 @@ def main() -> None:
             tally[verdict] = tally.get(verdict, 0) + 1
             done += 1
             if done % 25 == 0 or done == len(bundles):
-                print(f"{stamp()} {done:,}/{len(bundles):,} "
-                      f"({', '.join(f'{k}={v}' for k, v in sorted(tally.items()))})",
-                      flush=True)
+                print(
+                    f"{stamp()} {done:,}/{len(bundles):,} "
+                    f"({', '.join(f'{k}={v}' for k, v in sorted(tally.items()))})",
+                    flush=True,
+                )
 
-    print(f"{stamp()} finished: " +
-          ", ".join(f"{k}={v}" for k, v in sorted(tally.items())), flush=True)
+    print(
+        f"{stamp()} finished: "
+        + ", ".join(f"{k}={v}" for k, v in sorted(tally.items())),
+        flush=True,
+    )
 
 
 if __name__ == "__main__":

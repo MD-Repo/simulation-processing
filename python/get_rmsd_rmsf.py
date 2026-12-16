@@ -123,7 +123,9 @@ def check_ceiling(type_: str, max_allowed: float, vals: List[float]) -> None:
 
     vals_max = max(vals)
     if vals_max > max_allowed:
-        sys.exit(f"Trajectory {type_} val {vals_max} greater than {max_allowed}")
+        sys.exit(
+            f"Trajectory {type_} val {vals_max} greater than {max_allowed}"
+        )
 
 
 # --------------------------------------------------
@@ -147,7 +149,9 @@ def analysis_atoms(universe):
         if len(atoms):
             print(f"[*] RMSD/RMSF on {len(atoms)} {what} atoms")
             return atoms
-    print("[!] No protein CA or nucleic P atoms found; using all atoms (CG model)")
+    print(
+        "[!] No protein CA or nucleic P atoms found; using all atoms (CG model)"
+    )
     return universe.select_atoms("all")
 
 

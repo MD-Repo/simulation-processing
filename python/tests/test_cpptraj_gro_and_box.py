@@ -34,7 +34,9 @@ import types
 import numpy as np
 import pytest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(
+    0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+)
 
 # The module imports parmed (a dependency of this venv) and no longer pytraj.
 # Nothing under test here touches parmed -- these are pure functions over
@@ -76,7 +78,9 @@ class FakeStructure:
             picked.coordinates = self.coordinates[keep]
         return picked
 
-    def save(self, path, format=None, combine=None):  # noqa: A002 - parmed's own signature
+    def save(
+        self, path, format=None, combine=None
+    ):  # noqa: A002 - parmed's own signature
         """Write a complete .gro, title to box, which save_gro reads back
         with check_gro."""
 
@@ -85,7 +89,10 @@ class FakeStructure:
             print("fake", file=out)
             print(f"{len(self.atoms):5d}", file=out)
             for i, atom in enumerate(self.atoms, 1):
-                print(f"{i:5d}{atom.residue.name:<5s}{'X':>5s}{i:5d}{0:8.3f}{0:8.3f}{0:8.3f}", file=out)
+                print(
+                    f"{i:5d}{atom.residue.name:<5s}{'X':>5s}{i:5d}{0:8.3f}{0:8.3f}{0:8.3f}",
+                    file=out,
+                )
             print("   1.00000   1.00000   1.00000", file=out)
 
 
@@ -101,8 +108,11 @@ def test_nothing_stripped_keeps_every_atom():
     """
     structure = FakeStructure(["MET", "ALA", "ALA", "VAL"])
 
-    index_list = [i for i, a in enumerate(structure.atoms)
-                  if a.residue.name not in STRIP]
+    index_list = [
+        i
+        for i, a in enumerate(structure.atoms)
+        if a.residue.name not in STRIP
+    ]
     assert len(structure[index_list].atoms) == 3, "the bug is not reproduced"
     assert structure[index_list].atoms[0].residue.name == "ALA"
 
@@ -115,10 +125,15 @@ def test_mask_matches_the_index_list_whenever_anything_is_stripped():
     """The ordinary solvated case has to come out exactly as before"""
     structure = FakeStructure(["MET", "HOH", "ALA", "SOL", "VAL", "NA"])
 
-    index_list = [i for i, a in enumerate(structure.atoms)
-                  if a.residue.name not in STRIP]
+    index_list = [
+        i
+        for i, a in enumerate(structure.atoms)
+        if a.residue.name not in STRIP
+    ]
     old = [a.residue.name for a in structure[index_list].atoms]
-    new = [a.residue.name for a in structure[c.keep_mask(structure, STRIP)].atoms]
+    new = [
+        a.residue.name for a in structure[c.keep_mask(structure, STRIP)].atoms
+    ]
 
     assert old == new == ["MET", "ALA", "VAL"]
 
@@ -143,8 +158,9 @@ def test_a_zero_length_box_is_not_a_box():
     over all six values called it real.
     """
     assert c.usable_box([0, 0, 0, 90, 90, 90]) is False
-    assert not all(abs(v) < 1e-6 for v in [0, 0, 0, 90, 90, 90]), \
-        "the old all-six test would have accepted this"
+    assert not all(
+        abs(v) < 1e-6 for v in [0, 0, 0, 90, 90, 90]
+    ), "the old all-six test would have accepted this"
 
 
 def test_a_real_box_is_a_box():
@@ -155,8 +171,9 @@ def test_a_real_box_is_a_box():
 def test_absent_and_all_zero_boxes_are_rejected():
     assert c.usable_box(None) is False
     assert c.usable_box([0, 0, 0, 0, 0, 0]) is False
-    assert c.usable_box([0.0, 60.0, 60.0, 90, 90, 90]) is False, \
-        "one zero length is still not a cell"
+    assert (
+        c.usable_box([0.0, 60.0, 60.0, 90, 90, 90]) is False
+    ), "one zero length is still not a cell"
 
 
 def test_has_box_reads_a_frame_the_same_way():
@@ -193,7 +210,9 @@ def test_bounding_box_matches_the_pipeline():
     reprocessed minimal.gro ends `5.95140 6.30240 5.96510`, so this function
     has to produce exactly ten times that.
     """
-    lo, hi = np.array([-24.086, -26.163, -25.401]), np.array([30.428, 31.861, 29.250])
+    lo, hi = np.array([-24.086, -26.163, -25.401]), np.array(
+        [30.428, 31.861, 29.250]
+    )
     structure = FakeStructure(["ALA"] * 2, coords=[lo, hi])
     box = c.bounding_box(structure)
     assert box[:3] == pytest.approx([59.5140, 63.0240, 59.6510], abs=1e-4)
@@ -209,7 +228,8 @@ def test_bounding_box_declines_without_coordinates():
 def test_save_gro_gives_a_boxless_structure_a_box(tmp_path):
     """A .gro without the box line is malformed, so one is always written"""
     structure = FakeStructure(
-        ["ALA"] * 2, coords=[[0.0, 0.0, 0.0], [10.0, 10.0, 10.0]], box=None)
+        ["ALA"] * 2, coords=[[0.0, 0.0, 0.0], [10.0, 10.0, 10.0]], box=None
+    )
     out = tmp_path / "minimal.gro"
     c.save_gro(structure, str(out))
     assert out.is_file()
@@ -218,7 +238,9 @@ def test_save_gro_gives_a_boxless_structure_a_box(tmp_path):
 
 def test_save_gro_does_not_touch_a_real_box(tmp_path):
     real = [60.0, 60.0, 60.0, 90.0, 90.0, 90.0]
-    structure = FakeStructure(["ALA"], coords=[[0.0, 0.0, 0.0]], box=list(real))
+    structure = FakeStructure(
+        ["ALA"], coords=[[0.0, 0.0, 0.0]], box=list(real)
+    )
     c.save_gro(structure, str(tmp_path / "full.gro"))
     assert structure.box == real
 
@@ -247,8 +269,11 @@ def test_a_failed_write_leaves_nothing_behind(tmp_path):
 def test_save_gro_replaces_an_existing_file(tmp_path):
     out = tmp_path / "minimal.gro"
     out.write_text("stale\n")
-    structure = FakeStructure(["ALA"] * 3, coords=[[0.0, 0.0, 0.0]] * 3,
-                              box=[60.0, 60.0, 60.0, 90.0, 90.0, 90.0])
+    structure = FakeStructure(
+        ["ALA"] * 3,
+        coords=[[0.0, 0.0, 0.0]] * 3,
+        box=[60.0, 60.0, 60.0, 90.0, 90.0, 90.0],
+    )
     c.save_gro(structure, str(out))
     assert "stale" not in out.read_text()
 
@@ -267,16 +292,21 @@ def test_lipid_path_keeps_lipids_and_still_keeps_the_first_atom():
     selection were a plain index list of full length.
     """
     structure = FakeStructure(["MET", "POPC", "HOH", "POPC", "ALA", "NA"])
-    kept = [a.residue.name
-            for a in structure[c.keep_mask(structure, LIPID_STRIP)].atoms]
+    kept = [
+        a.residue.name
+        for a in structure[c.keep_mask(structure, LIPID_STRIP)].atoms
+    ]
     assert kept == ["MET", "POPC", "POPC", "ALA"]
 
 
 def test_lipid_path_with_nothing_to_strip_is_the_failing_shape():
     """A membrane system with no water or ions at all still keeps atom 0"""
     structure = FakeStructure(["MET", "POPC", "POPC"])
-    index_list = [i for i, a in enumerate(structure.atoms)
-                  if a.residue.name not in LIPID_STRIP]
+    index_list = [
+        i
+        for i, a in enumerate(structure.atoms)
+        if a.residue.name not in LIPID_STRIP
+    ]
     assert len(structure[index_list].atoms) == 2, "the bug is not reproduced"
 
     kept = structure[c.keep_mask(structure, LIPID_STRIP)]
@@ -293,6 +323,21 @@ def test_desmond_water_is_stripped_from_minimal():
 
 def test_every_water_name_mdr_process_knows_is_stripped():
     """mdr-process's sequence.rs WATER list, as of mdr-process 0.41.3."""
-    sequence_rs = ["HOH", "WAT", "SOL", "H2O", "DOD", "TIP", "TIP3", "TIP4",
-                   "TIP5", "T3P", "T4P", "T5P", "SPC", "SPCE", "TP3"]
+    sequence_rs = [
+        "HOH",
+        "WAT",
+        "SOL",
+        "H2O",
+        "DOD",
+        "TIP",
+        "TIP3",
+        "TIP4",
+        "TIP5",
+        "T3P",
+        "T4P",
+        "T5P",
+        "SPC",
+        "SPCE",
+        "TP3",
+    ]
     assert set(sequence_rs) <= set(c.KNOWN_WATER)

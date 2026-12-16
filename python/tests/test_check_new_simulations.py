@@ -20,7 +20,10 @@ from irods.exception import CollectionDoesNotExist, DataObjectDoesNotExist
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from check_new_simulations import SUBMISSION_COMPLETE, upload_complete  # noqa: E402
+from check_new_simulations import (
+    SUBMISSION_COMPLETE,
+    upload_complete,
+)  # noqa: E402
 
 LANDING = "/iplant/home/shared/mdrepo/prod/landing/ABC123===_0"
 

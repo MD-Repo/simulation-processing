@@ -163,6 +163,7 @@ def default_work_dir(server: str) -> str:
 
     return os.path.join(DEFAULT_WORK_DIR, server)
 
+
 # Only a finished pg_dump writes this, so its presence in the last few KB
 # separates "the dump ended" from "the dump stopped".
 COMPLETE_MARKER = b"PostgreSQL database dump complete"
@@ -363,7 +364,9 @@ def get_args() -> Args:
     args = parser.parse_args()
 
     if args.no_swift and args.no_irods:
-        parser.error("--no-swift and --no-irods together leave nowhere to put it")
+        parser.error(
+            "--no-swift and --no-irods together leave nowhere to put it"
+        )
 
     return Args(
         server=args.server,
@@ -380,7 +383,8 @@ def get_args() -> Args:
         keep_local=args.keep_local,
         verify_only=args.verify_only,
         dry_run=args.dry_run,
-        lock_file=args.lock_file or f"/tmp/backup_database-{args.server}.lock",
+        lock_file=args.lock_file
+        or f"/tmp/backup_database-{args.server}.lock",
     )
 
 
@@ -536,8 +540,10 @@ def remove_existing(session, remote: str, status) -> None:
         # whether the path is now free for a fresh put.
         if session.data_objects.exists(remote):
             raise
-        status(f"Unlink reported {describe_exc(e)}, but "
-               f"{os.path.basename(remote)} is gone; continuing")
+        status(
+            f"Unlink reported {describe_exc(e)}, but "
+            f"{os.path.basename(remote)} is gone; continuing"
+        )
 
 
 # --------------------------------------------------
@@ -564,9 +570,14 @@ def put_to_irods(local: str, collection: str, timeout: int, status) -> None:
     try:
         proc = subprocess.run(
             [
-                "gocmd", "put", "-f", "-k",
-                "--retry", "3",
-                "--retry_interval", "30",
+                "gocmd",
+                "put",
+                "-f",
+                "-k",
+                "--retry",
+                "3",
+                "--retry_interval",
+                "30",
                 local,
                 collection + "/",
             ],
@@ -591,8 +602,9 @@ def put_to_irods(local: str, collection: str, timeout: int, status) -> None:
 
 
 # --------------------------------------------------
-def wait_for_replicas(session, path: str, status,
-                      want: int = EXPECTED_REPLICAS):
+def wait_for_replicas(
+    session, path: str, status, want: int = EXPECTED_REPLICAS
+):
     """Poll until every replica exists and is good, or the wait runs out
 
     Returns the object either way -- a timeout is not raised here, because the
@@ -617,9 +629,15 @@ def wait_for_replicas(session, path: str, status,
 
 
 # --------------------------------------------------
-def check_replicas(session, path: str, expected_size: int, expected_md5: str,
-                   status, force: bool = True,
-                   want: int = EXPECTED_REPLICAS) -> Tuple[List[str], bool]:
+def check_replicas(
+    session,
+    path: str,
+    expected_size: int,
+    expected_md5: str,
+    status,
+    force: bool = True,
+    want: int = EXPECTED_REPLICAS,
+) -> Tuple[List[str], bool]:
     """Return complaints about the stored object (empty means good), and
     whether a missing replica had to be forced onto REPLICA_RESOURCE
 
@@ -642,9 +660,13 @@ def check_replicas(session, path: str, expected_size: int, expected_md5: str,
 
     # Only a replica that is missing outright. A bad or stale one on taccRes is
     # a different failure, and replicating onto it is not a known fix.
-    if (force and len(obj.replicas) < want
-            and not any(REPLICA_RESOURCE in (r.resc_hier or "")
-                        for r in obj.replicas)):
+    if (
+        force
+        and len(obj.replicas) < want
+        and not any(
+            REPLICA_RESOURCE in (r.resc_hier or "") for r in obj.replicas
+        )
+    ):
         status(
             f"{os.path.basename(path)}: no {REPLICA_RESOURCE} replica after "
             f"{REPLICA_WAIT_SECONDS}s, forcing one"
@@ -661,7 +683,9 @@ def check_replicas(session, path: str, expected_size: int, expected_md5: str,
         obj = session.data_objects.get(path)
 
     if obj.size != expected_size:
-        problems.append(f"object size {obj.size:,} != local {expected_size:,}")
+        problems.append(
+            f"object size {obj.size:,} != local {expected_size:,}"
+        )
 
     if len(obj.replicas) < want:
         problems.append(
@@ -676,7 +700,9 @@ def check_replicas(session, path: str, expected_size: int, expected_md5: str,
         if int(repl.status) != 1:
             problems.append(f"{where} is not good (status {repl.status})")
         if repl.size != expected_size:
-            problems.append(f"{where} size {repl.size:,} != local {expected_size:,}")
+            problems.append(
+                f"{where} size {repl.size:,} != local {expected_size:,}"
+            )
 
         # A replica with no registered checksum is not evidence of anything, so
         # say so rather than passing it silently.
@@ -723,10 +749,15 @@ def swift_names(container: str, prefix: str) -> List[str]:
 
     proc = subprocess.run(
         ["swift", "list", container, "--prefix", prefix],
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        timeout=120,
     )
     if proc.returncode != 0:
-        raise RuntimeError(f"swift list of {container} failed: {proc.stdout.strip()}")
+        raise RuntimeError(
+            f"swift list of {container} failed: {proc.stdout.strip()}"
+        )
 
     return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
 
@@ -740,14 +771,18 @@ def needs_month_archive(existing: List[str], when: datetime) -> bool:
     either the current name or the pre-2026-08-24 one.
     """
 
-    prefixes = (when.strftime(ARCHIVE_MONTH_PREFIX),
-                when.strftime(ARCHIVE_LEGACY_MONTH_PREFIX))
+    prefixes = (
+        when.strftime(ARCHIVE_MONTH_PREFIX),
+        when.strftime(ARCHIVE_LEGACY_MONTH_PREFIX),
+    )
 
     return not any(n.startswith(prefixes) for n in existing)
 
 
 # --------------------------------------------------
-def upload_to_swift(local: str, container: str, name: str, size: int, status) -> None:
+def upload_to_swift(
+    local: str, container: str, name: str, size: int, status
+) -> None:
     """Copy to Jetstream Swift and confirm the stored length
 
     A straight port of the old script's swift_upload_and_verify, kept because
@@ -758,17 +793,25 @@ def upload_to_swift(local: str, container: str, name: str, size: int, status) ->
     status(f"Uploading {name} to Swift container {container}")
     up = subprocess.run(
         ["swift", "upload", container, local, "--object-name", name],
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
     )
     if up.returncode != 0:
-        raise RuntimeError(f"swift upload of {name} failed: {up.stdout.strip()}")
+        raise RuntimeError(
+            f"swift upload of {name} failed: {up.stdout.strip()}"
+        )
 
     stat = subprocess.run(
         ["swift", "stat", container, name],
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
     )
     if stat.returncode != 0:
-        raise RuntimeError(f"swift stat of {name} failed: {stat.stdout.strip()}")
+        raise RuntimeError(
+            f"swift stat of {name} failed: {stat.stdout.strip()}"
+        )
 
     remote = None
     for line in stat.stdout.splitlines():
@@ -878,7 +921,11 @@ def report_stored(session, collection: str, status) -> int:
     for obj in sorted(coll.data_objects, key=lambda d: d.name):
         sizes = {r.size for r in obj.replicas}
         written = obj.metadata.get_all(BACKUP_TIME_AVU)
-        when = written[0].value if written else "unknown (no AVU; pre-dates this script)"
+        when = (
+            written[0].value
+            if written
+            else "unknown (no AVU; pre-dates this script)"
+        )
         flag = ""
         if len(sizes) > 1:
             flag = "  <-- REPLICAS DISAGREE"
@@ -899,14 +946,17 @@ def report_stored(session, collection: str, status) -> int:
             if written:
                 try:
                     taken = datetime.strptime(
-                        written[0].value, AVU_TIME_FORMAT).date()
+                        written[0].value, AVU_TIME_FORMAT
+                    ).date()
                 except ValueError:
                     taken = obj.modify_time.date()
             else:
                 taken = obj.modify_time.date()
             seen[int(slot.group(1))] = taken
 
-    problems += check_rotation(seen, datetime.now(timezone.utc).date(), status)
+    problems += check_rotation(
+        seen, datetime.now(timezone.utc).date(), status
+    )
 
     return problems
 
@@ -916,7 +966,9 @@ def main() -> None:
     """Make a jazz noise here"""
 
     args = get_args()
-    load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
+    load_dotenv(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+    )
 
     def status(msg: str) -> None:
         print(f"{stamp()} {msg}", flush=True)
@@ -981,7 +1033,10 @@ def main() -> None:
             status("Skipping the Swift copy (--no-swift)")
         else:
             try:
-                swift_targets = [(dump_path, dump_name), (latest_path, LATEST_NAME)]
+                swift_targets = [
+                    (dump_path, dump_name),
+                    (latest_path, LATEST_NAME),
+                ]
                 if not args.no_archive:
                     # Two listings because a Swift prefix is a single string and
                     # the legacy name is not a suffix of the current one. The
@@ -989,20 +1044,29 @@ def main() -> None:
                     # "mdrepo.20" -- that also matches the day-20 rotation slot.
                     existing = [
                         name
-                        for template in (ARCHIVE_MONTH_PREFIX,
-                                         ARCHIVE_LEGACY_MONTH_PREFIX)
-                        for name in swift_names(args.swift_container,
-                                                started.strftime(template))
+                        for template in (
+                            ARCHIVE_MONTH_PREFIX,
+                            ARCHIVE_LEGACY_MONTH_PREFIX,
+                        )
+                        for name in swift_names(
+                            args.swift_container, started.strftime(template)
+                        )
                     ]
                     if needs_month_archive(existing, started):
-                        status(f"First Swift backup of {started:%B %Y}: also "
-                               f"archiving as {archive_name}")
+                        status(
+                            f"First Swift backup of {started:%B %Y}: also "
+                            f"archiving as {archive_name}"
+                        )
                         swift_targets.append((dump_path, archive_name))
                     else:
-                        status(f"{started:%B %Y} is already archived in Swift")
+                        status(
+                            f"{started:%B %Y} is already archived in Swift"
+                        )
 
                 for path, name in swift_targets:
-                    upload_to_swift(path, args.swift_container, name, size, status)
+                    upload_to_swift(
+                        path, args.swift_container, name, size, status
+                    )
             except Exception as e:
                 detail = describe_exc(e)
                 status(f"SWIFT FAILED: {detail}")
@@ -1015,19 +1079,29 @@ def main() -> None:
                 problems = []
                 forced = []
                 with irods_session() as session:
-                    names = [o.name for o in
-                             session.collections.get(args.collection).data_objects]
+                    names = [
+                        o.name
+                        for o in session.collections.get(
+                            args.collection
+                        ).data_objects
+                    ]
                     irods_targets = [dump_path, latest_path]
                     if args.no_archive:
                         pass
                     elif needs_month_archive(names, started):
-                        status(f"First IRODS backup of {started:%B %Y}: also "
-                               f"archiving as {archive_name}")
-                        archive_path = os.path.join(args.work_dir, archive_name)
+                        status(
+                            f"First IRODS backup of {started:%B %Y}: also "
+                            f"archiving as {archive_name}"
+                        )
+                        archive_path = os.path.join(
+                            args.work_dir, archive_name
+                        )
                         shutil.copyfile(dump_path, archive_path)
                         irods_targets.append(archive_path)
                     else:
-                        status(f"{started:%B %Y} is already archived in IRODS")
+                        status(
+                            f"{started:%B %Y} is already archived in IRODS"
+                        )
 
                     # The day slot goes first on purpose: if it fails, latest is
                     # left holding yesterday's good dump rather than a broken
@@ -1044,12 +1118,22 @@ def main() -> None:
                         name = os.path.basename(path)
                         remote = f"{args.collection}/{name}"
                         remove_existing(session, remote, status)
-                        put_to_irods(path, args.collection, args.put_timeout, status)
+                        put_to_irods(
+                            path, args.collection, args.put_timeout, status
+                        )
                         found, was_forced = check_replicas(
-                            session, remote, size, expected_md5, status,
+                            session,
+                            remote,
+                            size,
+                            expected_md5,
+                            status,
                             force=args.force_replica,
-                            want=1 if args.single_replica_ok
-                            else EXPECTED_REPLICAS)
+                            want=(
+                                1
+                                if args.single_replica_ok
+                                else EXPECTED_REPLICAS
+                            ),
+                        )
                         problems += [f"{name}: {p}" for p in found]
                         if was_forced:
                             forced.append(name)
@@ -1079,8 +1163,13 @@ def main() -> None:
 
     finally:
         if not args.keep_local:
-            for path in (dump_path, latest_path,
-                         os.path.join(args.work_dir, started.strftime(ARCHIVE_TEMPLATE))):
+            for path in (
+                dump_path,
+                latest_path,
+                os.path.join(
+                    args.work_dir, started.strftime(ARCHIVE_TEMPLATE)
+                ),
+            ):
                 if os.path.exists(path):
                     os.remove(path)
 

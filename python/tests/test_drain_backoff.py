@@ -56,7 +56,9 @@ def cur():
 
     dsn = _dsn()
     if not dsn:
-        pytest.skip("no STAGING_DSN; backoff logic is SQL and needs a database")
+        pytest.skip(
+            "no STAGING_DSN; backoff logic is SQL and needs a database"
+        )
 
     conn = psycopg2.connect(dsn)
     conn.autocommit = False
@@ -79,7 +81,9 @@ def ticket_id(cur):
 
 
 # --------------------------------------------------
-def add_job(cur, ticket_id, num_attempts, finished_minutes_ago, age_minutes=0):
+def add_job(
+    cur, ticket_id, num_attempts, finished_minutes_ago, age_minutes=0
+):
     """A pending job whose last attempt ended `finished_minutes_ago` (or never)"""
 
     cur.execute(
@@ -92,8 +96,14 @@ def add_job(cur, ticket_id, num_attempts, finished_minutes_ago, age_minutes=0):
                 now() - (%s * interval '1 minute'))
         returning id
         """,
-        (ticket_id, TEST_SERVER, num_attempts, finished_minutes_ago,
-         finished_minutes_ago, age_minutes),
+        (
+            ticket_id,
+            TEST_SERVER,
+            num_attempts,
+            finished_minutes_ago,
+            finished_minutes_ago,
+            age_minutes,
+        ),
     )
     return cur.fetchone()[0]
 
@@ -127,7 +137,9 @@ def test_never_run_job_is_claimable(cur, ticket_id):
         (9, 200, True, "the cap holds for any attempt count"),
     ],
 )
-def test_backoff_curve(cur, ticket_id, num_attempts, minutes_ago, claimable, why):
+def test_backoff_curve(
+    cur, ticket_id, num_attempts, minutes_ago, claimable, why
+):
     """5, 20, 80, then capped at 180 -- ~4.75h to exhaust the budget
 
     The 4.75h matters: the faults on record are ~1h (the 08-10 read fault) and
@@ -146,9 +158,20 @@ def test_backed_off_job_does_not_block_a_newer_one(cur, ticket_id):
     oldest failing row is re-offered ahead of every newer ticket on every tick.
     """
 
-    add_job(cur, ticket_id, num_attempts=2, finished_minutes_ago=5, age_minutes=600)
-    newer = add_job(cur, ticket_id, num_attempts=0, finished_minutes_ago=None,
-                    age_minutes=1)
+    add_job(
+        cur,
+        ticket_id,
+        num_attempts=2,
+        finished_minutes_ago=5,
+        age_minutes=600,
+    )
+    newer = add_job(
+        cur,
+        ticket_id,
+        num_attempts=0,
+        finished_minutes_ago=None,
+        age_minutes=1,
+    )
 
     assert claim(cur) == newer
 
@@ -163,8 +186,13 @@ def test_requeue_sets_the_pacing_field_and_is_not_instantly_reclaimable(
     did before 08-11) puts the job straight back at the head of the queue.
     """
 
-    job_id = add_job(cur, ticket_id, num_attempts=1, finished_minutes_ago=None)
-    cur.execute("update md_process_job set status = 'running' where id = %s", (job_id,))
+    job_id = add_job(
+        cur, ticket_id, num_attempts=1, finished_minutes_ago=None
+    )
+    cur.execute(
+        "update md_process_job set status = 'running' where id = %s",
+        (job_id,),
+    )
 
     d.requeue_for_retry(
         cur,
@@ -183,9 +211,13 @@ def test_requeue_sets_the_pacing_field_and_is_not_instantly_reclaimable(
 
     assert row["status"] == "pending"
     assert row["num_attempts"] == 2
-    assert row["started_at"] is None, "started_at must still mean 'is it running'"
+    assert (
+        row["started_at"] is None
+    ), "started_at must still mean 'is it running'"
     assert row["finished_at"] is not None, "this is what paces the retry"
-    assert claim(cur) is None, "must not be re-claimable on the very next tick"
+    assert (
+        claim(cur) is None
+    ), "must not be re-claimable on the very next tick"
 
 
 # --------------------------------------------------
@@ -196,6 +228,7 @@ def test_rows_are_rolled_back(cur, ticket_id):
     cur.connection.rollback()
 
     cur.execute(
-        "select count(*) from md_process_job where server = %s", (TEST_SERVER,)
+        "select count(*) from md_process_job where server = %s",
+        (TEST_SERVER,),
     )
     assert cur.fetchone()[0] == 0

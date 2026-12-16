@@ -10,25 +10,51 @@ import pathlib
 
 import pytest
 
-_PATH = pathlib.Path(__file__).resolve().parent.parent / "sample_trajectory.py"
+_PATH = (
+    pathlib.Path(__file__).resolve().parent.parent / "sample_trajectory.py"
+)
 _SPEC = importlib.util.spec_from_file_location("sample_trajectory", _PATH)
 sample_trajectory = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(sample_trajectory)
 frames_to_sample = sample_trajectory.frames_to_sample
 
 
-@pytest.mark.parametrize("num_frames", [1, 2, 99, 100, 101, 150, 184, 199, 200,
-                                        250, 299, 999, 1000, 1001, 50_000])
+@pytest.mark.parametrize(
+    "num_frames",
+    [
+        1,
+        2,
+        99,
+        100,
+        101,
+        150,
+        184,
+        199,
+        200,
+        250,
+        299,
+        999,
+        1000,
+        1001,
+        50_000,
+    ],
+)
 def test_never_more_than_100_frames(num_frames):
     assert 0 < len(frames_to_sample(num_frames)) <= 100
 
 
-@pytest.mark.parametrize("num_frames, want", [
-    (1, 1), (100, 100),          # short: every frame
-    (101, 51), (184, 92),        # step 2
-    (999, 100), (1000, 100),     # step 10
-    (5000, 100),                 # only the first 1,000 are read
-])
+@pytest.mark.parametrize(
+    "num_frames, want",
+    [
+        (1, 1),
+        (100, 100),  # short: every frame
+        (101, 51),
+        (184, 92),  # step 2
+        (999, 100),
+        (1000, 100),  # step 10
+        (5000, 100),  # only the first 1,000 are read
+    ],
+)
 def test_counts(num_frames, want):
     assert len(frames_to_sample(num_frames)) == want
 
@@ -69,8 +95,20 @@ def test_the_script_runs_to_the_end(tmp_path):
 
     out = tmp_path / "sampled.xtc"
     proc = subprocess.run(
-        [sys.executable, str(_PATH), "-t", str(xtc), "-s", str(pdb), "-o", str(out)],
-        capture_output=True, text=True,
+        [
+            sys.executable,
+            str(_PATH),
+            "-t",
+            str(xtc),
+            "-s",
+            str(pdb),
+            "-o",
+            str(out),
+        ],
+        capture_output=True,
+        text=True,
     )
     assert proc.returncode == 0, proc.stderr
-    assert len(mda.Universe(str(pdb), str(out)).trajectory) == len(frames_to_sample(n_frames))
+    assert len(mda.Universe(str(pdb), str(out)).trajectory) == len(
+        frames_to_sample(n_frames)
+    )

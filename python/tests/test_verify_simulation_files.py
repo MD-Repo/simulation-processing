@@ -66,7 +66,7 @@ def run(**over):
 def test_no_exclusion_adds_no_clause_and_no_parameter():
     """The default path must be exactly what it was before the flag existed."""
 
-    (sql, params), = run()
+    ((sql, params),) = run()
     assert "filename <> all" not in sql
     assert params == ([1, 2],)
 
@@ -75,7 +75,7 @@ def test_exclusion_filters_in_sql_not_in_python():
     """Carrying tens of thousands of excluded rows into Python is the bug the
     SQL clause avoids, so pin that the clause is actually emitted."""
 
-    (sql, params), = run(exclude_filenames=("mdrepo-metadata.toml",))
+    ((sql, params),) = run(exclude_filenames=("mdrepo-metadata.toml",))
     assert "filename <> all(%s)" in sql
     assert params == ([1, 2], ["mdrepo-metadata.toml"])
 
@@ -85,12 +85,12 @@ def test_exclusion_is_by_exact_name_not_a_pattern():
     mdrepo-metadata.v1.toml and anything else sharing the stem, silently
     widening the blind spot."""
 
-    (sql, _), = run(exclude_filenames=("mdrepo-metadata.toml",))
+    ((sql, _),) = run(exclude_filenames=("mdrepo-metadata.toml",))
     assert "like" not in sql.lower()
 
 
 def test_several_names_are_all_passed_through():
-    (_, params), = run(exclude_filenames=("a.toml", "b.txt"))
+    ((_, params),) = run(exclude_filenames=("a.toml", "b.txt"))
     assert params[1] == ["a.toml", "b.txt"]
 
 
@@ -106,6 +106,8 @@ def test_the_clause_is_applied_to_every_table():
     assert len(calls) == 2
     assert all("filename <> all(%s)" in sql for sql, _ in calls)
     assert {"md_uploaded_file", "md_processed_file"} == {
-        t for sql, _ in calls for t in ("md_uploaded_file", "md_processed_file")
+        t
+        for sql, _ in calls
+        for t in ("md_uploaded_file", "md_processed_file")
         if f"from {t}" in sql
     }

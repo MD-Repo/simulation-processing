@@ -359,7 +359,10 @@ def test_the_fit_falls_back_only_on_missing_masses(tmp_path):
     assert "-fit rot+trans" in text
     assert "grep -q 'Masses were requested'" in text
     assert 'exit "$FIT_RC"' in text  # any other gmx failure still stops it
-    assert "fit_xtc.py\" $OUTDIR/minimal.pdb $OUTDIR/minimal_temp.xtc $OUTDIR/minimal.xtc" in text
+    assert (
+        'fit_xtc.py" $OUTDIR/minimal.pdb $OUTDIR/minimal_temp.xtc $OUTDIR/minimal.xtc'
+        in text
+    )
     assert "rm -f $OUTDIR/minimal_fit.log" in text
 
 
@@ -406,7 +409,9 @@ def test_atoms_gromacs_has_no_mass_for_are_still_fitted(tmp_path):
 
     script = tmp_path / "fit.sh"
     with open(script, "w") as f:
-        f.write(f"#!/usr/bin/env bash\nset -eu\nGMX={GMX}\nOUTDIR={tmp_path}\n")
+        f.write(
+            f"#!/usr/bin/env bash\nset -eu\nGMX={GMX}\nOUTDIR={tmp_path}\n"
+        )
         conv.write_fit_commands(f, "minimal")
     run = __import__("subprocess").run(
         ["bash", str(script)], capture_output=True, text=True
@@ -416,13 +421,17 @@ def test_atoms_gromacs_has_no_mass_for_are_still_fitted(tmp_path):
 
     t, x = rb.read_xtc(str(tmp_path / "minimal.xtc"))
     assert np.allclose(t, [0, 10, 20])
-    assert np.abs(x - base[None]).max() < 0.02  # Å; the rigid motion is undone
+    assert (
+        np.abs(x - base[None]).max() < 0.02
+    )  # Å; the rigid motion is undone
     from MDAnalysis.lib.formats.libmdaxdr import XTCFile
 
     with XTCFile(str(tmp_path / "minimal.xtc")) as xtc:
         for fr in xtc:  # nm, as GROMACS wrote it, not rotated
             assert np.allclose(
-                [np.linalg.norm(v) for v in fr.box], [5.73, 5.73, 4.05], atol=1e-3
+                [np.linalg.norm(v) for v in fr.box],
+                [5.73, 5.73, 4.05],
+                atol=1e-3,
             )
     left = sorted(n for n in os.listdir(tmp_path) if not n.startswith("."))
     assert left == [  # the fit log and cpptraj input are removed

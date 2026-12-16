@@ -99,7 +99,9 @@ def main() -> None:
         print(f"No download instances older than {args.days} days.")
         return
 
-    print(f"Found {len(ids):,} download instance(s) older than {args.days} days.")
+    print(
+        f"Found {len(ids):,} download instance(s) older than {args.days} days."
+    )
 
     if args.dry_run:
         sample = ids[:10]
@@ -116,7 +118,9 @@ def main() -> None:
         """,
         (ids,),
     )
-    print(f"  Deleted {cur.rowcount:,} row(s) from md_frontend_download_instance_uploaded_files")
+    print(
+        f"  Deleted {cur.rowcount:,} row(s) from md_frontend_download_instance_uploaded_files"
+    )
 
     cur.execute(
         """
@@ -126,7 +130,9 @@ def main() -> None:
         """,
         (ids,),
     )
-    print(f"  Deleted {cur.rowcount:,} row(s) from md_frontend_download_instance_processed_files")
+    print(
+        f"  Deleted {cur.rowcount:,} row(s) from md_frontend_download_instance_processed_files"
+    )
 
     cur.execute(
         """
@@ -136,7 +142,9 @@ def main() -> None:
         """,
         (ids,),
     )
-    print(f"  Deleted {cur.rowcount:,} row(s) from md_frontend_download_instance")
+    print(
+        f"  Deleted {cur.rowcount:,} row(s) from md_frontend_download_instance"
+    )
 
     print("Done.")
 

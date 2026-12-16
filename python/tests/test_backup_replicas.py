@@ -27,8 +27,14 @@ PATH = "/iplant/home/mdadm/pg_dumps/mdrepo.org/mdrepo.21.sql.gz"
 
 
 def replica(number, resc, hier, size=SIZE, md5=MD5, status="1"):
-    return SimpleNamespace(number=number, resource_name=resc, resc_hier=hier,
-                           size=size, checksum=md5, status=status)
+    return SimpleNamespace(
+        number=number,
+        resource_name=resc,
+        resc_hier=hier,
+        size=size,
+        checksum=md5,
+        status=status,
+    )
 
 
 PRIMARY = replica(0, "ds10", "CyVerseRes;ds10Broker;ds10")
@@ -51,7 +57,9 @@ class FakeDataObjects:
 
 
 def session(replicas, on_replicate=None):
-    return SimpleNamespace(data_objects=FakeDataObjects(replicas, on_replicate))
+    return SimpleNamespace(
+        data_objects=FakeDataObjects(replicas, on_replicate)
+    )
 
 
 def add_tacc(objs, md5=MD5):
@@ -129,5 +137,7 @@ def test_single_replica_ok_still_checks_the_md5():
 
 def test_single_replica_ok_still_needs_one():
     s = session([])
-    problems, _ = check_replicas(s, PATH, SIZE, MD5, quiet, want=1, force=False)
+    problems, _ = check_replicas(
+        s, PATH, SIZE, MD5, quiet, want=1, force=False
+    )
     assert problems == ["only 0 replica(s) after 0s, expected 1"]

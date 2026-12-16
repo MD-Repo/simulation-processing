@@ -57,7 +57,9 @@ OCA_SUBMITTED_SMILES = (
 def test_smiles_only_derives_inchi_and_key():
     """The ordinary case: everything but the SMILES is ours"""
 
-    got = rli.resolve({"name": "acetaldehyde", "smiles": SMILES, "inchi": None})
+    got = rli.resolve(
+        {"name": "acetaldehyde", "smiles": SMILES, "inchi": None}
+    )
 
     assert got["smiles"] == SMILES
     assert got["inchi"] == INCHI
@@ -69,7 +71,9 @@ def test_smiles_only_derives_inchi_and_key():
 def test_inchi_only_derives_smiles():
     """The case that used to fail at import for want of a NOT NULL column"""
 
-    got = rli.resolve({"name": "acetaldehyde", "smiles": None, "inchi": INCHI})
+    got = rli.resolve(
+        {"name": "acetaldehyde", "smiles": None, "inchi": INCHI}
+    )
 
     assert got["smiles"] == SMILES
     assert got["inchi"] == INCHI
@@ -86,8 +90,9 @@ def test_inchi_only_derived_smiles_need_not_match_the_submitters():
     ordering. What must hold is that the molecule is the same.
     """
 
-    got = rli.resolve({"name": "obeticholic acid", "smiles": None,
-                       "inchi": OCA_INCHI})
+    got = rli.resolve(
+        {"name": "obeticholic acid", "smiles": None, "inchi": OCA_INCHI}
+    )
 
     assert got["smiles"] != OCA_SUBMITTED_SMILES
     assert got["inchikey"] == "ZXERDUOLZKYMJM-ZWECCWDJSA-N"
@@ -102,8 +107,9 @@ def test_both_declared_keeps_both_and_derives_nothing():
     A row reading "rdkit" here would claim provenance we do not have.
     """
 
-    got = rli.resolve({"name": "acetaldehyde", "smiles": SMILES,
-                       "inchi": INCHI})
+    got = rli.resolve(
+        {"name": "acetaldehyde", "smiles": SMILES, "inchi": INCHI}
+    )
 
     assert got["smiles"] == SMILES
     assert got["inchi"] == INCHI
@@ -168,7 +174,9 @@ def test_neither_notation_is_fatal():
 def test_blank_strings_count_as_absent():
     """An empty smiles is not a smiles; it must take the inchi path"""
 
-    got = rli.resolve({"name": "acetaldehyde", "smiles": "  ", "inchi": INCHI})
+    got = rli.resolve(
+        {"name": "acetaldehyde", "smiles": "  ", "inchi": INCHI}
+    )
 
     assert got["smiles"] == SMILES
     assert got["identity_software"] == "rdkit"
@@ -184,8 +192,13 @@ def test_an_unkeyable_smiles_is_stored_rather_than_refused():
     storable, and it is stored.
     """
 
-    got = rli.resolve({"name": "unknown",
-                       "smiles": "O=C[C@@H]1CCC(=O)[NH2]1", "inchi": None})
+    got = rli.resolve(
+        {
+            "name": "unknown",
+            "smiles": "O=C[C@@H]1CCC(=O)[NH2]1",
+            "inchi": None,
+        }
+    )
 
     assert got["smiles"]  # the NOT NULL column is filled
     assert got["inchikey"] is None
@@ -228,7 +241,9 @@ def test_results_come_back_in_input_order():
     ]
     proc = subprocess.run(
         [sys.executable, str(PY_DIR / "resolve_ligand_identity.py")],
-        input=json.dumps(payload), capture_output=True, text=True,
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
         cwd=str(PY_DIR),
     )
 

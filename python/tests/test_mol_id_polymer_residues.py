@@ -109,7 +109,9 @@ def test_retinal_on_a_lysine_is_reported_as_retinal():
     base, the whole one chain residue (LYR). The lysine is the chain's; the
     retinal is reported, as released from it -- C=NZ read back as C=O."""
 
-    got = mol_id.structure_to_smiles(str(INPUTS / "retinal_lysine_peptide.pdb"))
+    got = mol_id.structure_to_smiles(
+        str(INPUTS / "retinal_lysine_peptide.pdb")
+    )
 
     assert [g["resname"] for g in got] == ["LYR"]
     assert got[0]["formula"] == "C20H28O"
@@ -334,7 +336,10 @@ def test_backbone_links_are_all_found_in_a_triclinic_box():
         positions += [n_atom, here]
 
     u = mda.Universe.empty(
-        2 * n, n_residues=n, atom_resindex=np.repeat(np.arange(n), 2), trajectory=True
+        2 * n,
+        n_residues=n,
+        atom_resindex=np.repeat(np.arange(n), 2),
+        trajectory=True,
     )
     u.add_TopologyAttr("names", ["N", "C"] * n)
     u.add_TopologyAttr("resnames", ["XAA"] * n)

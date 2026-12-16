@@ -1412,9 +1412,7 @@ def test_one_molecule_keeps_its_numbers():
 
 def test_a_lone_ion_keeps_its_number():
     """One molecule in all, of one residue: kept, like gmx."""
-    u = universe(
-        [("NA", "NA", 1, 22.99, 1.0, "Na")], [("NA", 0)], [0]
-    )
+    u = universe([("NA", "NA", 1, 22.99, 1.0, "Na")], [("NA", 0)], [0])
     assert t.tpr_residues(u, {"NA": [t.TprResidue(598, "")]}) == [
         t.TprResidue(598, "")
     ]

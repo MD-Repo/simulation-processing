@@ -63,10 +63,16 @@ def get_args() -> Args:
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     parser.add_argument(
-        "-f", "--file", required=True, metavar="FILE", help="Structure or topology"
+        "-f",
+        "--file",
+        required=True,
+        metavar="FILE",
+        help="Structure or topology",
     )
     parser.add_argument(
-        "--format", metavar="FMT", help="MDAnalysis format, e.g. CRD for a .cor"
+        "--format",
+        metavar="FMT",
+        help="MDAnalysis format, e.g. CRD for a .cor",
     )
     a = parser.parse_args()
     return Args(a.file, a.format or None)
@@ -97,7 +103,9 @@ def count(path: str, fmt: Optional[str] = None) -> Report:
         u = open_universe(path)
     solvent = 0
     try:
-        solvent = sum(1 for r in u.atoms.resnames if str(r).upper() in SOLVENT)
+        solvent = sum(
+            1 for r in u.atoms.resnames if str(r).upper() in SOLVENT
+        )
     except Exception:  # a topology with no residue names counts none
         pass
     return Report(int(u.atoms.n_atoms), int(solvent))

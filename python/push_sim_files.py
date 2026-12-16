@@ -291,7 +291,9 @@ def main() -> None:
     if do_media:
         for local_path in files["media_files"]:
             if os.path.isfile(local_path):
-                remote_path = os.path.join(media_dir, os.path.basename(local_path))
+                remote_path = os.path.join(
+                    media_dir, os.path.basename(local_path)
+                )
                 print(f" {local_path} -> {remote_path}")
                 try:
                     media_server.put(local_path, remote=remote_path)
@@ -309,7 +311,9 @@ def main() -> None:
     #
     # IRODS Files
     #
-    irods_root = f"/iplant/home/shared/mdrepo/{args.server}/release/{mdrepo_id}"
+    irods_root = (
+        f"/iplant/home/shared/mdrepo/{args.server}/release/{mdrepo_id}"
+    )
 
     # Every file this run is responsible for, paired with the remote path and
     # the expected MD5 (from import.json) to verify it against after uploading.
@@ -321,7 +325,9 @@ def main() -> None:
                 {
                     "location": "media",
                     "src": local_path,
-                    "dest": os.path.join(media_dir, os.path.basename(local_path)),
+                    "dest": os.path.join(
+                        media_dir, os.path.basename(local_path)
+                    ),
                     "expected_md5": meta.get("md5", ""),
                     "size": meta.get("size", 0),
                 }
@@ -396,7 +402,9 @@ def main() -> None:
                     # before forcing a server-side hash -- see its docstring.
                     basename = os.path.basename(local_path)
                     remote_path = os.path.join(irods_dir, basename)
-                    local_md5 = files["meta"].get(local_path, {}).get("md5", "")
+                    local_md5 = (
+                        files["meta"].get(local_path, {}).get("md5", "")
+                    )
                     remote_size, remote_md5 = remote_md5_and_size(
                         session, remote_path
                     )
@@ -413,9 +421,13 @@ def main() -> None:
                         reason = "size differs, no md5 to compare"
 
                     if can_skip:
-                        print(f" {local_path} [{human_size}] (already uploaded)")
+                        print(
+                            f" {local_path} [{human_size}] (already uploaded)"
+                        )
                     else:
-                        print(f" {local_path} [{human_size}] (queued: {reason})")
+                        print(
+                            f" {local_path} [{human_size}] (queued: {reason})"
+                        )
                         upload.append(local_path)
                         upload_size += local_size
 
@@ -466,8 +478,12 @@ def main() -> None:
                                 took = humanize.precisedelta(future.result())
                                 message = f" {basename} (took {took})"
                             except Exception as e:
-                                message = f" {basename} FAILED: {describe_exc(e)}"
-                                errors.append(f"{local_path}: {describe_exc(e)}")
+                                message = (
+                                    f" {basename} FAILED: {describe_exc(e)}"
+                                )
+                                errors.append(
+                                    f"{local_path}: {describe_exc(e)}"
+                                )
 
                             # The upload threads print retries under this lock
                             with PRINT_LOCK:
@@ -475,10 +491,14 @@ def main() -> None:
                                 sys.stdout.flush()
 
                             if ABORT.is_set():
-                                print("Dropping the uploads that have not started")
+                                print(
+                                    "Dropping the uploads that have not started"
+                                )
                                 break
                     finally:
-                        pool.shutdown(wait=True, cancel_futures=ABORT.is_set())
+                        pool.shutdown(
+                            wait=True, cancel_futures=ABORT.is_set()
+                        )
 
                         for sig, handler in prev_handlers.items():
                             signal.signal(sig, handler)
@@ -489,9 +509,13 @@ def main() -> None:
                                 continue
                             basename = os.path.basename(local_path)
                             if future.cancelled():
-                                errors.append(f"{local_path}: not uploaded (aborted)")
+                                errors.append(
+                                    f"{local_path}: not uploaded (aborted)"
+                                )
                             elif exc := future.exception():
-                                errors.append(f"{local_path}: {describe_exc(exc)}")
+                                errors.append(
+                                    f"{local_path}: {describe_exc(exc)}"
+                                )
                             else:
                                 # Finished while the pool was shutting down
                                 took = humanize.precisedelta(future.result())
@@ -504,7 +528,10 @@ def main() -> None:
                         sys.exit(message)
 
                     elapsed = humanize.precisedelta(dt.now() - start)
-                    print(f"Uploaded {len(upload)} file(s) in {elapsed}", flush=True)
+                    print(
+                        f"Uploaded {len(upload)} file(s) in {elapsed}",
+                        flush=True,
+                    )
         finally:
             tighten_deadline(POST_UPLOAD_TIMEOUT)
             # Leaving clones open causes SYS_HEADER_READ_LEN_ERR
@@ -524,11 +551,15 @@ def main() -> None:
                 )
             else:
                 present, remote_md5, how = verify_irods(
-                    session, target["dest"], target["size"],
+                    session,
+                    target["dest"],
+                    target["size"],
                     args.readback_limit,
                 )
 
-            verified = present and remote_md5 == target["expected_md5"].lower()
+            verified = (
+                present and remote_md5 == target["expected_md5"].lower()
+            )
             if not verified:
                 if not present:
                     why = "missing"
@@ -572,10 +603,16 @@ def main() -> None:
             print(json.dumps(result, indent=4), file=fh)
 
     n_verified = sum(1 for f in file_results if f["verified"])
-    n_read = sum(1 for f in file_results
-                 if f["verified"] and str(f.get("verified_by", "")).startswith("read back"))
-    print(f"Verified {n_verified}/{len(file_results)} file(s) "
-          f"({n_read} by reading the bytes back); complete={complete}")
+    n_read = sum(
+        1
+        for f in file_results
+        if f["verified"]
+        and str(f.get("verified_by", "")).startswith("read back")
+    )
+    print(
+        f"Verified {n_verified}/{len(file_results)} file(s) "
+        f"({n_read} by reading the bytes back); complete={complete}"
+    )
     if errors:
         print("Upload errors:\n" + "\n".join(errors))
     print("Done")
@@ -625,7 +662,9 @@ def deadline_reached(_signum, _frame) -> None:
     signal.alarm(ABORT_GRACE)
     ABORT.set()
     abort_parallel_transfers()
-    print("Push deadline reached; aborting uploads", file=sys.stderr, flush=True)
+    print(
+        "Push deadline reached; aborting uploads", file=sys.stderr, flush=True
+    )
 
 
 # --------------------------------------------------
@@ -688,8 +727,10 @@ def preflight_collection(session, irods_dir: str) -> None:
                 session.data_objects.unlink(probe, force=True)
         except Exception as err:
             with PRINT_LOCK:
-                print(f" !! could not clean up probe {probe}: "
-                      f"{describe_exc(err)}")
+                print(
+                    f" !! could not clean up probe {probe}: "
+                    f"{describe_exc(err)}"
+                )
 
 
 # --------------------------------------------------
@@ -771,7 +812,9 @@ def put_file(
                 raise
 
             with PRINT_LOCK:
-                print(f" {basename} attempt {attempt} failed: {describe_exc(e)}")
+                print(
+                    f" {basename} attempt {attempt} failed: {describe_exc(e)}"
+                )
                 sys.stdout.flush()
         finally:
             sessions.put(session)
@@ -804,12 +847,18 @@ def get_files(args: Args) -> Dict[str, List[str]]:
     for file in simulation.get("original_files", []):
         local_path = mkpath(file["name"])
         files["original_files"].append(local_path)
-        files["meta"][local_path] = {"md5": file["md5_sum"], "size": file["size"]}
+        files["meta"][local_path] = {
+            "md5": file["md5_sum"],
+            "size": file["size"],
+        }
 
     for file in simulation["processed_files"]:
         local_path = mkpath(os.path.join("processed", file["name"]))
         files["processed_files"].append(local_path)
-        files["meta"][local_path] = {"md5": file["md5_sum"], "size": file["size"]}
+        files["meta"][local_path] = {
+            "md5": file["md5_sum"],
+            "size": file["size"],
+        }
 
         if file["name"] in ["thumbnail.png", "minimal.pdb", "sampled.xtc"]:
             files["media_files"].append(local_path)
@@ -860,8 +909,12 @@ def remote_md5_and_size(session, remote_path: str) -> Tuple[int, str]:
 
 
 # --------------------------------------------------
-def verify_irods(session, remote_path: str, expected_size: int,
-                 readback_limit: int = READBACK_LIMIT):
+def verify_irods(
+    session,
+    remote_path: str,
+    expected_size: int,
+    readback_limit: int = READBACK_LIMIT,
+):
     """Return (present, md5, how) for an IRODS object. `present` requires the
     remote size to match the local file; `md5` is the object's MD5 as IRODS has
     it (the zone hashes with MD5, so this compares to our manifest directly).
@@ -913,14 +966,20 @@ def verify_irods(session, remote_path: str, expected_size: int,
         # HIERARCHY_ERROR on 46 merge groups. A read gets the same answer
         # without the hierarchy resolution, at whatever size the object is.
         try:
-            return (True, md5_readback(session, remote_path), "read back (no "
-                    "registered checksum)")
+            return (
+                True,
+                md5_readback(session, remote_path),
+                "read back (no " "registered checksum)",
+            )
         except Exception as err:
             print(f" could not checksum {remote_path}: {describe_exc(err)}")
             return (True, None, "unreadable")
 
-    return (True, chksum.split(":", 1)[-1].strip().lower(),
-            "registered checksum")
+    return (
+        True,
+        chksum.split(":", 1)[-1].strip().lower(),
+        "registered checksum",
+    )
 
 
 # --------------------------------------------------

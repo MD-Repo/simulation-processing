@@ -227,7 +227,9 @@ def get_args() -> Args:
         "script). Invoked as a subprocess; a missing script is a skip, not "
         "an error",
         metavar="PATH",
-        default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "fix_ligand_smiles.py"),
+        default=os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "fix_ligand_smiles.py"
+        ),
     )
 
     parser.add_argument(
@@ -324,8 +326,11 @@ def main() -> None:
         """
 
         if args.no_slack:
-            print(f"{stamp()} [--no-slack] would have posted to Slack:\n"
-                  f"{message}", flush=True)
+            print(
+                f"{stamp()} [--no-slack] would have posted to Slack:\n"
+                f"{message}",
+                flush=True,
+            )
         else:
             send_slack_message(message, base_url)
 
@@ -368,10 +373,10 @@ def main() -> None:
                 status("No ready bundles found")
                 break
 
-            status(f"Claimed bundle {name} ({n} of at most {args.max_bundles})")
-            result = process_one(
-                session, args, name, record, status, notify
+            status(
+                f"Claimed bundle {name} ({n} of at most {args.max_bundles})"
             )
+            result = process_one(session, args, name, record, status, notify)
             record[name] = result
             if args.dry_run:
                 break
@@ -398,7 +403,11 @@ def process_one(session, args, name, record, status, notify) -> str:
 
     log_file = os.path.join(args.log_dir, f"{name}.log")
     returncode, detail = run_mdr_process(
-        local_dir, args.server, log_file, args.dry_run, status,
+        local_dir,
+        args.server,
+        log_file,
+        args.dry_run,
+        status,
         args.num_threads,
     )
 
@@ -420,12 +429,12 @@ def process_one(session, args, name, record, status, notify) -> str:
         status(f"Processed {name}")
         return "done"
     else:
-            # Kept on purpose: the unpacked copy is what a human needs to see
-            # what is wrong, fix it, and re-run against the directory without
-            # re-downloading a quarter-gigabyte tarball. It is the operator's
-            # to remove once the bundle is dealt with; nothing here reaps it,
-            # so watch disk if failures pile up (they share the filesystem
-            # with live ticket processing).
+        # Kept on purpose: the unpacked copy is what a human needs to see
+        # what is wrong, fix it, and re-run against the directory without
+        # re-downloading a quarter-gigabyte tarball. It is the operator's
+        # to remove once the bundle is dealt with; nothing here reaps it,
+        # so watch disk if failures pile up (they share the filesystem
+        # with live ticket processing).
         # Kept on purpose: the unpacked copy is what a human needs to see what
         # is wrong, fix it, and re-run against the directory without
         # re-downloading a quarter-gigabyte tarball. It is the operator's to
@@ -476,8 +485,11 @@ def fix_missing_smiles(local_dir: str, args, status) -> None:
         return
 
     cmd = [
-        sys.executable, args.fix_smiles, local_dir,
-        "--table", args.smiles_table,
+        sys.executable,
+        args.fix_smiles,
+        local_dir,
+        "--table",
+        args.smiles_table,
     ]
     if args.dry_run:
         cmd.append("--dry-run")
@@ -487,7 +499,9 @@ def fix_missing_smiles(local_dir: str, args, status) -> None:
         if line.strip() and not line.startswith(("19,", "DRY RUN")):
             status(f"  smiles: {line.strip()}")
     if proc.returncode != 0:
-        status(f"  smiles: fixer exited {proc.returncode}: {proc.stderr[:200]}")
+        status(
+            f"  smiles: fixer exited {proc.returncode}: {proc.stderr[:200]}"
+        )
 
 
 # --------------------------------------------------
@@ -598,7 +612,9 @@ def find_next_candidate(session, record: Dict[str, str]) -> Optional[str]:
     """
 
     q = (
-        session.query(DataObject.name, DataObject.size, DataObject.create_time)
+        session.query(
+            DataObject.name, DataObject.size, DataObject.create_time
+        )
         .filter(Collection.name == BUNDLES_COLLECTION)
         .filter(DataObject.replica_number == 0)
         .order_by(DataObject.create_time)
@@ -652,8 +668,10 @@ def fetch_bundle(name: str, work_dir: str, status) -> Fetched:
     if not os.path.isfile(local):
         raise RuntimeError(f"{cmd} left no file at {local}")
 
-    root = os.path.join(work_dir, name[: -len(".tgz")] if
-                        name.endswith(".tgz") else f"{name}.d")
+    root = os.path.join(
+        work_dir,
+        name[: -len(".tgz")] if name.endswith(".tgz") else f"{name}.d",
+    )
     dest = root
     shutil.rmtree(dest, ignore_errors=True)
     os.makedirs(dest, exist_ok=True)
@@ -678,8 +696,13 @@ def fetch_bundle(name: str, work_dir: str, status) -> Fetched:
 
 # --------------------------------------------------
 def run_mdr_process(
-    local_dir: str, server: str, log_file: str, dry_run: bool, status,
-    num_threads: int = 4, blast_num_threads: Optional[int] = None,
+    local_dir: str,
+    server: str,
+    log_file: str,
+    dry_run: bool,
+    status,
+    num_threads: int = 4,
+    blast_num_threads: Optional[int] = None,
     transfer_threads: Optional[int] = None,
 ) -> Tuple[Optional[int], str]:
     """Run "mdr-process process" on a local directory.

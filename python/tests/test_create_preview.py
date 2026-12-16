@@ -1,4 +1,5 @@
 """create_preview.py: what the page is given (#42)."""
+
 import os
 import sys
 
@@ -19,7 +20,9 @@ def write_xtc(path, frames):
 
 def test_only_the_first_frame_is_passed(tmp_path):
     rng = np.random.default_rng(1)
-    frames = [rng.uniform(0, 50, (300, 3)).astype(np.float32) for _ in range(20)]
+    frames = [
+        rng.uniform(0, 50, (300, 3)).astype(np.float32) for _ in range(20)
+    ]
     traj = tmp_path / "sampled.xtc"
     write_xtc(traj, frames)
 

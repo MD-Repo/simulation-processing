@@ -31,7 +31,6 @@ import sys
 from dotenv import dotenv_values
 from typing import NamedTuple
 
-
 # What "publicly visible" means, as a SQL predicate on an md_simulation
 # aliased "s". Mirrors visible_simulations_q() in the Django app
 # (md_repo_app/models/simulation/simulation_filters.py), which is the source of

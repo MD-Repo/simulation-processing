@@ -87,7 +87,9 @@ from process_bundles2 import append_record, load_record, run_mdr_process
 
 DATA_DIR_DEFAULT = "/media/volume/mdrepo_bd/ddd/data"
 WORK_DIR_DEFAULT = "/media/volume/mdrepo_bd/ddd/work"
-FIX_SMILES_DEFAULT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fix_ligand_smiles.py")
+FIX_SMILES_DEFAULT = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "fix_ligand_smiles.py"
+)
 TABLE_DEFAULT = os.path.expanduser("~/pdbbind_ligand_smiles.tsv")
 GO_CLASSES_DEFAULT = ("fixed", "already")
 
@@ -143,24 +145,27 @@ DDD_SAMPLING_FREQUENCY_PS = 1.0
 # bundle directory goes. Keep the cheap evidence -- metadata, provenance,
 # the ligand inference Phase C reads, the BLAST hits, the thumbnail -- and
 # Pro_lig.pdb, which the MDR-40 element-column check needs.
-KEEP_TOP = frozenset({
-    METADATA_NAME,
-    f"{METADATA_NAME}.orig",
-    "Pro_lig.pdb",
-    "Pro_lig.pdb.md5",
-})
-KEEP_PROCESSED = frozenset({
-    "inferred_ligands.json",
-    "import.json",
-    "duration.json",
-    "rmsd_rmsf.json",
-    "sequence.fa",
-    "thumbnail.png",
-    "blast.isoform.tsv",
-    "blast.swissprot.tsv",
-    "blast.trembl.tsv",
-})
-
+KEEP_TOP = frozenset(
+    {
+        METADATA_NAME,
+        f"{METADATA_NAME}.orig",
+        "Pro_lig.pdb",
+        "Pro_lig.pdb.md5",
+    }
+)
+KEEP_PROCESSED = frozenset(
+    {
+        "inferred_ligands.json",
+        "import.json",
+        "duration.json",
+        "rmsd_rmsf.json",
+        "sequence.fa",
+        "thumbnail.png",
+        "blast.isoform.tsv",
+        "blast.swissprot.tsv",
+        "blast.trembl.tsv",
+    }
+)
 
 
 class Args(NamedTuple):
@@ -207,41 +212,69 @@ def get_args() -> Args:
         "IRODS fetch-and-delete.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    parser.add_argument("-d", "--data-dir", default=DATA_DIR_DEFAULT,
-                        metavar="DIR", help="Local <name>.tgz source")
     parser.add_argument(
-        "-s", "--survey-tsv", required=True, metavar="TSV",
+        "-d",
+        "--data-dir",
+        default=DATA_DIR_DEFAULT,
+        metavar="DIR",
+        help="Local <name>.tgz source",
+    )
+    parser.add_argument(
+        "-s",
+        "--survey-tsv",
+        required=True,
+        metavar="TSV",
         help="survey_bundles.py output: bundle, classification, detail",
     )
     parser.add_argument(
-        "--go-classes", nargs="+", default=list(GO_CLASSES_DEFAULT),
+        "--go-classes",
+        nargs="+",
+        default=list(GO_CLASSES_DEFAULT),
         metavar="CLASS",
         help="Only process bundles whose survey classification is one of "
         "these (everything else -- no_smiles, name_mismatch, etc -- is "
         "Phase C's contributor-report track, not this driver's job)",
     )
-    parser.add_argument("--work-dir", default=WORK_DIR_DEFAULT, metavar="DIR",
-                        help="Scratch/kept unpacked bundles")
-    parser.add_argument("--log-dir", default=None, metavar="DIR",
-                        help="Per-bundle mdr-process debug logs "
-                        "(default: <work-dir>/../logs/<dry-run|prod>)")
-    parser.add_argument("--record", default=None, metavar="PATH",
-                        help="Append-only outcome TSV "
-                        "(default: <log-dir>/processed.tsv)")
-    parser.add_argument("--fix-smiles", default=FIX_SMILES_DEFAULT,
-                        metavar="PATH")
-    parser.add_argument("--smiles-table", default=TABLE_DEFAULT,
-                        metavar="TSV")
-    parser.add_argument("--toml-fix", default=None, metavar="DIR",
-                        dest="toml_fix",
-                        help="The contributor's 2026-09-08 TOML delivery, "
-                        "unpacked one directory per bundle. When given, "
-                        "[[ligands]].name is overlaid from it where the "
-                        "delivery's value is non-blank and differs. BATCH 1 "
-                        "ONLY -- measured over batch 2 it changes nothing. "
-                        "Omitted, the overlay does not run at all")
     parser.add_argument(
-        "--allow-name-mismatch", action="store_true",
+        "--work-dir",
+        default=WORK_DIR_DEFAULT,
+        metavar="DIR",
+        help="Scratch/kept unpacked bundles",
+    )
+    parser.add_argument(
+        "--log-dir",
+        default=None,
+        metavar="DIR",
+        help="Per-bundle mdr-process debug logs "
+        "(default: <work-dir>/../logs/<dry-run|prod>)",
+    )
+    parser.add_argument(
+        "--record",
+        default=None,
+        metavar="PATH",
+        help="Append-only outcome TSV " "(default: <log-dir>/processed.tsv)",
+    )
+    parser.add_argument(
+        "--fix-smiles", default=FIX_SMILES_DEFAULT, metavar="PATH"
+    )
+    parser.add_argument(
+        "--smiles-table", default=TABLE_DEFAULT, metavar="TSV"
+    )
+    parser.add_argument(
+        "--toml-fix",
+        default=None,
+        metavar="DIR",
+        dest="toml_fix",
+        help="The contributor's 2026-09-08 TOML delivery, "
+        "unpacked one directory per bundle. When given, "
+        "[[ligands]].name is overlaid from it where the "
+        "delivery's value is non-blank and differs. BATCH 1 "
+        "ONLY -- measured over batch 2 it changes nothing. "
+        "Omitted, the overlay does not run at all",
+    )
+    parser.add_argument(
+        "--allow-name-mismatch",
+        action="store_true",
         help="Pass --allow-name-mismatch to fix_ligand_smiles.py, so the "
         "table's SMILES is written even where its ligand name disagrees "
         "with the TOML's. REQUIRES --preflight: the override is safe only "
@@ -251,7 +284,8 @@ def get_args() -> Args:
         "wrong at least once (186l, MDR-40)",
     )
     parser.add_argument(
-        "--replace-mismatched-name", action="store_true",
+        "--replace-mismatched-name",
+        action="store_true",
         help="Pass --replace-mismatched-name to fix_ligand_smiles.py, so a "
         "TOML ligand name that disagrees with the table's is replaced by the "
         "table's (the submitter's kept in a comment). REQUIRES "
@@ -259,38 +293,65 @@ def get_args() -> Args:
         "only where the coordinates have confirmed the table's molecule",
     )
     parser.add_argument(
-        "--preflight", default=None, metavar="TSV", dest="preflight_tsv",
+        "--preflight",
+        default=None,
+        metavar="TSV",
+        dest="preflight_tsv",
         help="preflight_ligands.py's verdict record. When given, only "
         "bundles whose latest verdict is pass or flag are eligible; block, "
         "error and anything missing from it are skipped. A real run "
         "checks ligands only AFTER import, so this is the gate that keeps "
         "a block out of prod",
     )
-    parser.add_argument("--server", choices=["staging", "prod"],
-                        default="prod",
-                        help="Passed to mdr-process. Only meaningful for "
-                        "--no-dry-run; a dry run touches no DB either way")
-    dry = parser.add_mutually_exclusive_group()
-    dry.add_argument("--dry-run", dest="dry_run", action="store_true",
-                     default=True, help="Phase B: validate only (default)")
-    dry.add_argument("--no-dry-run", dest="dry_run", action="store_false",
-                     help="Phase D: the real push. Use only on the "
-                     "triaged, vetted set -- see ddd/HANDOFF")
-    parser.add_argument("--num-threads", type=int, default=4, metavar="INT",
-                        help="mdr-process's GLOBAL -t: the size of its rayon "
-                        "pool, which is what parallelises the per-replicate "
-                        "trajectory work (process.rs:113). Bundles run up to "
-                        "50 replicates, so this is the main intra-bundle "
-                        "knob. Load-bearing -- see RUNBOOK.md's MDR-33 note")
-    parser.add_argument("--blast-num-threads", type=int, default=None,
-                        metavar="INT",
-                        help="blastp -num_threads. mdr-process defaults to "
-                        "2. BLAST runs SERIALLY within a bundle (swissprot, "
-                        "then isoform/trembl only if needed), so the peak "
-                        "cost is --parallel x this, not more. Omit to leave "
-                        "mdr-process's default alone")
     parser.add_argument(
-        "--transfer-threads", type=int, default=0, metavar="INT",
+        "--server",
+        choices=["staging", "prod"],
+        default="prod",
+        help="Passed to mdr-process. Only meaningful for "
+        "--no-dry-run; a dry run touches no DB either way",
+    )
+    dry = parser.add_mutually_exclusive_group()
+    dry.add_argument(
+        "--dry-run",
+        dest="dry_run",
+        action="store_true",
+        default=True,
+        help="Phase B: validate only (default)",
+    )
+    dry.add_argument(
+        "--no-dry-run",
+        dest="dry_run",
+        action="store_false",
+        help="Phase D: the real push. Use only on the "
+        "triaged, vetted set -- see ddd/HANDOFF",
+    )
+    parser.add_argument(
+        "--num-threads",
+        type=int,
+        default=4,
+        metavar="INT",
+        help="mdr-process's GLOBAL -t: the size of its rayon "
+        "pool, which is what parallelises the per-replicate "
+        "trajectory work (process.rs:113). Bundles run up to "
+        "50 replicates, so this is the main intra-bundle "
+        "knob. Load-bearing -- see RUNBOOK.md's MDR-33 note",
+    )
+    parser.add_argument(
+        "--blast-num-threads",
+        type=int,
+        default=None,
+        metavar="INT",
+        help="blastp -num_threads. mdr-process defaults to "
+        "2. BLAST runs SERIALLY within a bundle (swissprot, "
+        "then isoform/trembl only if needed), so the peak "
+        "cost is --parallel x this, not more. Omit to leave "
+        "mdr-process's default alone",
+    )
+    parser.add_argument(
+        "--transfer-threads",
+        type=int,
+        default=0,
+        metavar="INT",
         help="IRODS streams for a single put. 0 means 'let "
         "python-irodsclient decide' (3 above 32 MB, fewer below), which is "
         "push_sim_files.py's own considered default -- see e4363b9. It has "
@@ -304,15 +365,26 @@ def get_args() -> Args:
         "thread setting can help. Changed anyway because the override is "
         "real and defeats push's deliberate choice",
     )
-    parser.add_argument("--parallel", type=int, default=8, metavar="INT",
-                        help="Bundles run concurrently. Phase B can push "
-                        "this high (local CPU is the only constraint); "
-                        "Phase D should stay modest -- it shares the prod "
-                        "DB with the live ticket queue")
-    parser.add_argument("--limit", type=int, default=None, metavar="INT",
-                        help="Process only the first N eligible bundles")
     parser.add_argument(
-        "--keep-failed", action="store_true",
+        "--parallel",
+        type=int,
+        default=8,
+        metavar="INT",
+        help="Bundles run concurrently. Phase B can push "
+        "this high (local CPU is the only constraint); "
+        "Phase D should stay modest -- it shares the prod "
+        "DB with the live ticket queue",
+    )
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        metavar="INT",
+        help="Process only the first N eligible bundles",
+    )
+    parser.add_argument(
+        "--keep-failed",
+        action="store_true",
         help="Keep a FAILED bundle's bulk files. Off by default: a failed "
         "bundle costs the same ~5.3 GB as a good one, and an outage fails "
         "every bundle, so keeping them all fills the volume long before the "
@@ -323,7 +395,10 @@ def get_args() -> Args:
     # steady trickle of unrelated data failures is not an outage, but five
     # in a row is the server being gone.
     parser.add_argument(
-        "--max-consecutive-faults", type=int, default=5, metavar="INT",
+        "--max-consecutive-faults",
+        type=int,
+        default=5,
+        metavar="INT",
         help="Consecutive IRODS/push faults that mean the server is gone "
         "rather than flaky, triggering a wait (0 = never react)",
     )
@@ -334,17 +409,26 @@ def get_args() -> Args:
     # outage indefinitely. So also trip on a RATE over a recent window,
     # which no interleaving can mask.
     parser.add_argument(
-        "--fault-window", type=int, default=10, metavar="INT",
+        "--fault-window",
+        type=int,
+        default=10,
+        metavar="INT",
         help="How many recent bundles the rate rule looks at (0 = off)",
     )
     parser.add_argument(
-        "--max-window-faults", type=int, default=5, metavar="INT",
+        "--max-window-faults",
+        type=int,
+        default=5,
+        metavar="INT",
         help="IRODS faults within --fault-window that trip the breaker. A "
         "healthy run fails ~3.5%% of bundles, so 5 in 10 is far outside "
         "normal and cannot be produced by interleaving",
     )
     parser.add_argument(
-        "--fault-wait", type=int, default=3600, metavar="SEC",
+        "--fault-wait",
+        type=int,
+        default=3600,
+        metavar="SEC",
         help="How long to wait for IRODS to come back before ending the run "
         "(0 = stop as soon as the fault limit is hit)",
     )
@@ -355,7 +439,10 @@ def get_args() -> Args:
     # time while a 19-file bundle passed 18.6%. Probing once against a
     # per-file failure rate cannot tell healthy from badly broken.
     parser.add_argument(
-        "--health-probe-objects", type=int, default=19, metavar="INT",
+        "--health-probe-objects",
+        type=int,
+        default=19,
+        metavar="INT",
         help="Objects the health probe writes before declaring IRODS well. "
         "All must succeed. Defaults to the 19 files in a bundle, so the "
         "probe is exactly as likely to notice a partial outage as a real "
@@ -365,22 +452,33 @@ def get_args() -> Args:
     # keeps tripping is describing a server that keeps failing. Resuming on
     # a probe is only defensible a bounded number of times.
     parser.add_argument(
-        "--max-trips", type=int, default=3, metavar="INT",
+        "--max-trips",
+        type=int,
+        default=3,
+        metavar="INT",
         help="Total breaker trips allowed across the run before stopping "
         "regardless of what the health probe reports (0 = unlimited, the "
         "pre-2026-09-16 behaviour)",
     )
-    parser.add_argument("--script-dir", default=SCRIPT_DIR_DEFAULT,
-                        metavar="DIR", help="Where mol_id.py lives")
+    parser.add_argument(
+        "--script-dir",
+        default=SCRIPT_DIR_DEFAULT,
+        metavar="DIR",
+        help="Where mol_id.py lives",
+    )
     parser.add_argument("--uv", default=UV_DEFAULT, metavar="PATH")
     parser.add_argument(
-        "--collection", default=COLLECTION_DEFAULT, metavar="NAME",
+        "--collection",
+        default=COLLECTION_DEFAULT,
+        metavar="NAME",
         help="Put every bundle in this collection via the TOML's "
         "'collections' field. Auto-created once under the owning user "
         "(md_collection is unique on user_id+name); '' to disable",
     )
     parser.add_argument(
-        "--orcid", default=LEAD_ORCID_DEFAULT, metavar="ORCID",
+        "--orcid",
+        default=LEAD_ORCID_DEFAULT,
+        metavar="ORCID",
         help="Rewrite lead_contributor_orcid to this. The default is DDD's "
         "lead contributor (md_user 239), which also selects the collection "
         "owner -- see LEAD_ORCID_DEFAULT. Pass ADMIN_ORCID "
@@ -388,23 +486,41 @@ def get_args() -> Args:
         "'' to leave the submitter's value alone",
     )
     reap = parser.add_mutually_exclusive_group()
-    reap.add_argument("--reap", dest="reap", action="store_true", default=True,
-                      help="Delete a SUCCEEDED bundle's bulk files, keeping "
-                      "its small artifacts (default). Failures are always "
-                      "kept for triage")
-    reap.add_argument("--no-reap", dest="reap", action="store_false",
-                      help="Keep everything. Needs ~35 TB for the full "
-                      "corpus -- see the module docstring")
+    reap.add_argument(
+        "--reap",
+        dest="reap",
+        action="store_true",
+        default=True,
+        help="Delete a SUCCEEDED bundle's bulk files, keeping "
+        "its small artifacts (default). Failures are always "
+        "kept for triage",
+    )
+    reap.add_argument(
+        "--no-reap",
+        dest="reap",
+        action="store_false",
+        help="Keep everything. Needs ~35 TB for the full "
+        "corpus -- see the module docstring",
+    )
     ver = parser.add_mutually_exclusive_group()
-    ver.add_argument("--verify", dest="verify", action="store_true",
-                     default=True,
-                     help="Phase C's stricter ligand check before reaping "
-                     "(default). A bundle that fails is recorded as "
-                     "'done-unverified' and is NOT reaped")
-    ver.add_argument("--no-verify", dest="verify", action="store_false",
-                     help="Reap on mdr-process's own exit code alone")
+    ver.add_argument(
+        "--verify",
+        dest="verify",
+        action="store_true",
+        default=True,
+        help="Phase C's stricter ligand check before reaping "
+        "(default). A bundle that fails is recorded as "
+        "'done-unverified' and is NOT reaped",
+    )
+    ver.add_argument(
+        "--no-verify",
+        dest="verify",
+        action="store_false",
+        help="Reap on mdr-process's own exit code alone",
+    )
     parser.add_argument(
-        "--keep-unverified", action="store_true",
+        "--keep-unverified",
+        action="store_true",
         help="Also skip the reap for a bundle that failed the Phase C "
         "check. Off by default ON PURPOSE: the check's own evidence "
         "(inferred_ligands.json and the TOML) SURVIVES the reap, so the "
@@ -415,35 +531,60 @@ def get_args() -> Args:
     args = parser.parse_args()
 
     if args.allow_name_mismatch and not args.preflight_tsv:
-        parser.error("--allow-name-mismatch requires --preflight: the "
-                     "override is only safe on bundles the preflight has "
-                     "already checked against their coordinates")
+        parser.error(
+            "--allow-name-mismatch requires --preflight: the "
+            "override is only safe on bundles the preflight has "
+            "already checked against their coordinates"
+        )
     if args.replace_mismatched_name and not args.allow_name_mismatch:
-        parser.error("--replace-mismatched-name requires "
-                     "--allow-name-mismatch: without it a disagreeing name "
-                     "is skipped, so there is nothing to replace")
+        parser.error(
+            "--replace-mismatched-name requires "
+            "--allow-name-mismatch: without it a disagreeing name "
+            "is skipped, so there is nothing to replace"
+        )
     if args.preflight_tsv and not os.path.isfile(args.preflight_tsv):
         parser.error(f"--preflight {args.preflight_tsv}: no such file")
 
     log_dir = args.log_dir or os.path.join(
-        os.path.dirname(os.path.abspath(args.work_dir)), "logs",
+        os.path.dirname(os.path.abspath(args.work_dir)),
+        "logs",
         "dryrun" if args.dry_run else args.server,
     )
     record_file = args.record or os.path.join(log_dir, "processed.tsv")
 
     return Args(
-        args.data_dir, args.survey_tsv, tuple(args.go_classes),
-        args.work_dir, log_dir, record_file, args.fix_smiles,
-        args.smiles_table, args.server, args.dry_run, args.num_threads,
-        args.parallel, args.limit, args.collection or None,
-        args.orcid or None, args.reap, args.verify, args.keep_unverified,
-        args.blast_num_threads, args.transfer_threads,
-        args.script_dir, args.uv, args.keep_failed,
-        args.max_consecutive_faults, args.fault_wait,
-        args.fault_window, args.max_window_faults,
-        args.health_probe_objects, args.max_trips,
+        args.data_dir,
+        args.survey_tsv,
+        tuple(args.go_classes),
+        args.work_dir,
+        log_dir,
+        record_file,
+        args.fix_smiles,
+        args.smiles_table,
+        args.server,
+        args.dry_run,
+        args.num_threads,
+        args.parallel,
+        args.limit,
+        args.collection or None,
+        args.orcid or None,
+        args.reap,
+        args.verify,
+        args.keep_unverified,
+        args.blast_num_threads,
+        args.transfer_threads,
+        args.script_dir,
+        args.uv,
+        args.keep_failed,
+        args.max_consecutive_faults,
+        args.fault_wait,
+        args.fault_window,
+        args.max_window_faults,
+        args.health_probe_objects,
+        args.max_trips,
         args.toml_fix or None,
-        args.allow_name_mismatch, args.preflight_tsv,
+        args.allow_name_mismatch,
+        args.preflight_tsv,
         args.replace_mismatched_name,
     )
 
@@ -465,7 +606,9 @@ def eligible_bundles(args: Args) -> list:
                 continue
             bundle, classification = parts[0], parts[1]
             if verdicts is not None and verdicts.get(bundle) not in (
-                    ligand_check.PASS, ligand_check.FLAG):
+                ligand_check.PASS,
+                ligand_check.FLAG,
+            ):
                 continue
             if classification in args.go_classes and bundle not in record:
                 names.append(bundle)
@@ -708,18 +851,22 @@ def overlay_contributor_metadata(
         # terms rather than editing a file we cannot read.
         return [], [f"bundle TOML will not parse: {e}"]
 
-    theirs = [(l.get("name") or "").strip()
-              for l in (delivery.get("ligands") or [])]
-    ours = [(l.get("name") or "").strip()
-            for l in (meta.get("ligands") or [])]
+    theirs = [
+        (l.get("name") or "").strip() for l in (delivery.get("ligands") or [])
+    ]
+    ours = [
+        (l.get("name") or "").strip() for l in (meta.get("ligands") or [])
+    ]
 
     # Positional, so the counts have to agree. All 278 carry exactly one
     # ligand, so this guard never fires on the set it was measured for --
     # it is here for the 550 and for batch 2's 409, which have not been
     # checked and where a mismatch would silently rename the wrong ligand.
     if len(theirs) != len(ours):
-        return [], [f"ligand count {len(ours)} in the bundle vs "
-                    f"{len(theirs)} in the delivery, not overlaid"]
+        return [], [
+            f"ligand count {len(ours)} in the bundle vs "
+            f"{len(theirs)} in the delivery, not overlaid"
+        ]
 
     wanted = {}
     for i, (mine, given) in enumerate(zip(ours, theirs)):
@@ -774,10 +921,12 @@ def overlay_contributor_metadata(
                 if index in missing:
                     rebuilt.append(
                         f"# name supplied by bulk_process_local.py from the "
-                        f"contributor's 2026-09-08 delivery")
+                        f"contributor's 2026-09-08 delivery"
+                    )
                     rebuilt.append("name = " + toml_basic(wanted[index]))
                     changed.append(
-                        f"ligand[{index}].name added -> {wanted[index]}")
+                        f"ligand[{index}].name added -> {wanted[index]}"
+                    )
         out = rebuilt
 
     if not changed:
@@ -805,8 +954,13 @@ def overlay_contributor_metadata(
 def fix_smiles(local_dir: str, args: Args) -> Tuple[bool, str]:
     """Real (non-dry-run) SMILES fill. Returns (ok, detail)."""
 
-    cmd = [sys.executable, args.fix_smiles, local_dir,
-           "--table", args.smiles_table]
+    cmd = [
+        sys.executable,
+        args.fix_smiles,
+        local_dir,
+        "--table",
+        args.smiles_table,
+    ]
     if args.allow_name_mismatch:
         cmd.append("--allow-name-mismatch")
     if args.replace_mismatched_name:
@@ -829,7 +983,7 @@ def truncate_short_description(text: str, limit: int) -> str:
         return text
 
     cut = text[: limit - 3]
-    if " " in cut[limit // 2:]:
+    if " " in cut[limit // 2 :]:
         cut = cut[: cut.rindex(" ")]
     return cut.rstrip("\\").rstrip(" ,;:-") + "..."
 
@@ -930,7 +1084,6 @@ def retarget_metadata(local_dir: str, args: Args) -> List[str]:
     return changed
 
 
-
 # --------------------------------------------------
 def verify_ligands(local_dir: str) -> Tuple[str, str]:
     """Re-check a processed bundle against ligand_check's bar. Returns
@@ -958,17 +1111,20 @@ def verify_ligands(local_dir: str) -> Tuple[str, str]:
         return ligand_check.BLOCK, f"unreadable: {type(e).__name__}: {e}"
 
     declared = [
-        lig.get("smiles") for lig in meta.get("ligands", [])
+        lig.get("smiles")
+        for lig in meta.get("ligands", [])
         if lig.get("smiles")
     ]
     candidates = [
-        lig.get("structure", {}).get("smiles") for lig in inferred
+        lig.get("structure", {}).get("smiles")
+        for lig in inferred
         if lig.get("structure", {}).get("smiles")
     ]
     structure = meta.get("structure_file_name")
 
     return ligand_check.check(
-        declared, candidates,
+        declared,
+        candidates,
         os.path.join(local_dir, structure) if structure else None,
     )
 
@@ -1089,9 +1245,18 @@ def seed_inferred_ligands(local_dir: str, args: Args) -> List[str]:
         if not fixes:
             return []
         proc = subprocess.run(
-            [args.uv, "run", os.path.join(args.script_dir, "mol_id.py"),
-             "both", corrected, "--outfile", out_json],
-            capture_output=True, text=True, cwd=args.script_dir,
+            [
+                args.uv,
+                "run",
+                os.path.join(args.script_dir, "mol_id.py"),
+                "both",
+                corrected,
+                "--outfile",
+                out_json,
+            ],
+            capture_output=True,
+            text=True,
+            cwd=args.script_dir,
             timeout=MOL_ID_TIMEOUT,
         )
         if proc.returncode != 0 and not os.path.isfile(out_json):
@@ -1111,7 +1276,9 @@ def write_inferred_ligand_inputs(path: str, mol_id_path: str) -> None:
     with open(mol_id_path, "rb") as fh:
         digest = hashlib.sha256(fh.read()).hexdigest()
     with open(path, "w") as fh:
-        json.dump({"mol_id_sha256": digest, "structure_sha256": None}, fh, indent=2)
+        json.dump(
+            {"mol_id_sha256": digest, "structure_sha256": None}, fh, indent=2
+        )
         fh.write("\n")
 
 
@@ -1130,10 +1297,20 @@ def is_irods_fault(result: str, detail: str) -> bool:
     if result not in ("failed", "error"):
         return False
     lowered = detail.lower()
-    return any(marker in lowered for marker in (
-        "push_sim_files", "irods", "cyverse", "networkexception",
-        "unix_file", "hierarchy_error", "sys_", "timed out", "timeout",
-    ))
+    return any(
+        marker in lowered
+        for marker in (
+            "push_sim_files",
+            "irods",
+            "cyverse",
+            "networkexception",
+            "unix_file",
+            "hierarchy_error",
+            "sys_",
+            "timed out",
+            "timeout",
+        )
+    )
 
 
 # --------------------------------------------------
@@ -1159,9 +1336,19 @@ def irods_healthy(args: Args) -> bool:
     for _ in range(max(1, args.health_probe_objects)):
         try:
             proc = subprocess.run(
-                [sys.executable, canary, "-s", args.server, "--size-mb", "1",
-                 "--timeout", "120"],
-                capture_output=True, text=True, timeout=180,
+                [
+                    sys.executable,
+                    canary,
+                    "-s",
+                    args.server,
+                    "--size-mb",
+                    "1",
+                    "--timeout",
+                    "120",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=180,
             )
             if proc.returncode != 0:
                 return False
@@ -1190,11 +1377,17 @@ def wait_for_irods(args: Args) -> bool:
         time.sleep(nap)
         waited += nap
         if irods_healthy(args):
-            print(f"{stamp()} .. IRODS answered again after {waited}s, "
-                  f"resuming", flush=True)
+            print(
+                f"{stamp()} .. IRODS answered again after {waited}s, "
+                f"resuming",
+                flush=True,
+            )
             return True
-        print(f"{stamp()} .. still no IRODS after {waited}s of "
-              f"{args.fault_wait}s", flush=True)
+        print(
+            f"{stamp()} .. still no IRODS after {waited}s of "
+            f"{args.fault_wait}s",
+            flush=True,
+        )
 
     return False
 
@@ -1222,13 +1415,16 @@ def process_one(args: Args, name: str) -> Tuple[str, str, str]:
     except OSError as e:
         return name, "failed", f"metadata quote repair failed: {e}"
     if escaped:
-        status(f"metadata: escaped {escaped} stray quote(s) to make the TOML parse")
+        status(
+            f"metadata: escaped {escaped} stray quote(s) to make the TOML parse"
+        )
 
     # Before fix_smiles: the overlay's whole purpose is to make the name
     # check that fix_ligand_smiles.py is about to run come out right.
     try:
         overlaid, skipped = overlay_contributor_metadata(
-            local_dir, name, args)
+            local_dir, name, args
+        )
     except OSError as e:
         return name, "failed", f"contributor overlay failed: {e}"
     for note in skipped:
@@ -1259,8 +1455,14 @@ def process_one(args: Args, name: str) -> Tuple[str, str, str]:
 
     log_file = os.path.join(args.log_dir, f"{name}.log")
     returncode, run_detail = run_mdr_process(
-        local_dir, args.server, log_file, args.dry_run, status,
-        args.num_threads, args.blast_num_threads, args.transfer_threads,
+        local_dir,
+        args.server,
+        log_file,
+        args.dry_run,
+        status,
+        args.num_threads,
+        args.blast_num_threads,
+        args.transfer_threads,
     )
 
     if returncode != 0:
@@ -1337,15 +1539,19 @@ def main() -> None:
     bundles = eligible_bundles(args)
     if args.limit:
         bundles = bundles[: args.limit]
-    print(f"{stamp()} {len(bundles):,} bundle(s) to process "
-          f"({'dry-run' if args.dry_run else 'REAL, server=' + args.server}, "
-          f"{args.parallel} at a time)", flush=True)
+    print(
+        f"{stamp()} {len(bundles):,} bundle(s) to process "
+        f"({'dry-run' if args.dry_run else 'REAL, server=' + args.server}, "
+        f"{args.parallel} at a time)",
+        flush=True,
+    )
 
     tally: Dict[str, int] = {}
     done = 0
     faults = 0
-    recent: collections.deque = collections.deque(maxlen=args.fault_window
-                                                  or 1)
+    recent: collections.deque = collections.deque(
+        maxlen=args.fault_window or 1
+    )
     outage = False
     trips = 0
     pending = list(bundles)
@@ -1373,9 +1579,11 @@ def main() -> None:
                 append_record(args.record_file, name, result, detail)
                 tally[result] = tally.get(result, 0) + 1
                 done += 1
-                print(f"{stamp()} {done:,}/{len(bundles):,} done "
-                      f"({', '.join(f'{k}={v}' for k, v in tally.items())})",
-                      flush=True)
+                print(
+                    f"{stamp()} {done:,}/{len(bundles):,} done "
+                    f"({', '.join(f'{k}={v}' for k, v in tally.items())})",
+                    flush=True,
+                )
 
                 fault = is_irods_fault(result, detail)
                 faults = faults + 1 if fault else 0
@@ -1386,36 +1594,54 @@ def main() -> None:
                     and faults >= args.max_consecutive_faults
                 )
                 window_trip = (
-                    args.fault_window and args.max_window_faults
+                    args.fault_window
+                    and args.max_window_faults
                     and sum(recent) >= args.max_window_faults
                 )
 
                 if (consecutive_trip or window_trip) and not outage:
                     trips += 1
-                    why = (f"{faults} consecutive"
-                           if consecutive_trip
-                           else f"{sum(recent)} of the last {len(recent)}")
-                    print(f"{stamp()} !! {why} IRODS/push faults -- the "
-                          f"server looks gone, not flaky "
-                          f"(trip {trips}"
-                          + (f" of {args.max_trips}" if args.max_trips else "")
-                          + ")", flush=True)
+                    why = (
+                        f"{faults} consecutive"
+                        if consecutive_trip
+                        else f"{sum(recent)} of the last {len(recent)}"
+                    )
+                    print(
+                        f"{stamp()} !! {why} IRODS/push faults -- the "
+                        f"server looks gone, not flaky "
+                        f"(trip {trips}"
+                        + (f" of {args.max_trips}" if args.max_trips else "")
+                        + ")",
+                        flush=True,
+                    )
                     exhausted = args.max_trips and trips >= args.max_trips
                     if exhausted:
                         # The probe has already cleared this run and been
                         # wrong. Do not ask it again -- see --max-trips.
-                        print(f"{stamp()} !! {trips} breaker trips -- not "
-                              f"trusting the health probe again", flush=True)
-                    if (not exhausted
-                            and args.fault_wait and wait_for_irods(args)):
+                        print(
+                            f"{stamp()} !! {trips} breaker trips -- not "
+                            f"trusting the health probe again",
+                            flush=True,
+                        )
+                    if (
+                        not exhausted
+                        and args.fault_wait
+                        and wait_for_irods(args)
+                    ):
                         faults = 0
                         recent.clear()
                     else:
                         outage = True
                         pending = []
-                        print(f"{stamp()} !! stopping: {why} faults" +
-                              (f" and no IRODS in {args.fault_wait}s"
-                               if args.fault_wait else ""), flush=True)
+                        print(
+                            f"{stamp()} !! stopping: {why} faults"
+                            + (
+                                f" and no IRODS in {args.fault_wait}s"
+                                if args.fault_wait
+                                else ""
+                            ),
+                            flush=True,
+                        )
 
                 if pending and not outage:
                     b = pending.pop(0)
@@ -1423,9 +1649,12 @@ def main() -> None:
                 break  # re-enter as_completed over the updated set
 
     verb = "Stopped" if outage else "finished"
-    print(f"{stamp()} {verb}: " +
-          ", ".join(f"{k}={v}" for k, v in sorted(tally.items())) +
-          f"; {len(bundles) - done:,} not attempted", flush=True)
+    print(
+        f"{stamp()} {verb}: "
+        + ", ".join(f"{k}={v}" for k, v in sorted(tally.items()))
+        + f"; {len(bundles) - done:,} not attempted",
+        flush=True,
+    )
     if outage:
         sys.exit(1)
 

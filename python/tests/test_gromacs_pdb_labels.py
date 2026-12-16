@@ -19,7 +19,8 @@ def _load_module():
     planted = [
         name
         for name in ("pytraj", "parmed")
-        if sys.modules.setdefault(name, types.ModuleType(name)).__spec__ is None
+        if sys.modules.setdefault(name, types.ModuleType(name)).__spec__
+        is None
     ]
     try:
         spec = importlib.util.spec_from_file_location(
@@ -62,7 +63,9 @@ def residues(chains, start_serial=1):
 
 def write(path, lines):
     with open(path, "w") as fh:
-        fh.writelines(["CRYST1   40.000   40.000   40.000  90.00  90.00  90.00 P 1\n"])
+        fh.writelines(
+            ["CRYST1   40.000   40.000   40.000  90.00  90.00  90.00 P 1\n"]
+        )
         fh.writelines(lines)
         fh.write("END\n")
 
@@ -92,7 +95,10 @@ def test_minimal_takes_full_pdb_columns_in_order(tmp_path):
     full = tmp_path / "full.pdb"
     minimal = tmp_path / "minimal.pdb"
     lines = residues(TWO_CHAINS)
-    lines += [atom(50, "N", "POPC", "C", 7, "N"), atom(51, "C1", "POPC", "C", 7, "C")]
+    lines += [
+        atom(50, "N", "POPC", "C", 7, "N"),
+        atom(51, "C1", "POPC", "C", 7, "C"),
+    ]
     write(full, lines)
     # Every CA, the lipid (as gmx reads it), chains blank, elements lost
     sub = [
@@ -134,7 +140,8 @@ def test_minimal_takes_the_elements_trjconv_wrote_from_the_tpr(tmp_path):
         full,
         residues(TWO_CHAINS)
         + [
-            atom(60 + i, name, "LIG", "A", 9, el) for i, (name, el) in enumerate(ligand)
+            atom(60 + i, name, "LIG", "A", 9, el)
+            for i, (name, el) in enumerate(ligand)
         ],
     )
     broken = {"C": "C", "Cl": "C", "Br": "B", "Se": "S", "Fe": "F", "Zn": ""}
@@ -167,7 +174,11 @@ def test_an_atom_missing_from_full_pdb_leaves_minimal_untouched(tmp_path):
     minimal = tmp_path / "minimal.pdb"
     write(full, residues(TWO_CHAINS))
     write(
-        minimal, [atom(1, "CA", "MET", " ", 1, "C"), atom(2, "CA", "TRP", " ", 9, "C")]
+        minimal,
+        [
+            atom(1, "CA", "MET", " ", 1, "C"),
+            atom(2, "CA", "TRP", " ", 9, "C"),
+        ],
     )
     before = minimal.read_text()
     assert not c.copy_pdb_columns(str(full), str(minimal))
@@ -181,7 +192,10 @@ def test_label_gromacs_pdbs_leaves_full_pdb_and_copies_to_minimal(tmp_path):
     write(tmp_path / "full.pdb", residues(TWO_CHAINS))
     write(
         tmp_path / "minimal.pdb",
-        [atom(1, "CA", "MET", " ", 1, "C"), atom(2, "CA", "SER", " ", 2, "C")],
+        [
+            atom(1, "CA", "MET", " ", 1, "C"),
+            atom(2, "CA", "SER", " ", 2, "C"),
+        ],
     )
     c.label_gromacs_pdbs(str(tmp_path), lipid_present=False)
     assert chain_ids(tmp_path / "minimal.pdb") == [("A", 1), ("B", 2)]

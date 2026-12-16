@@ -28,17 +28,20 @@ import sys
 
 import pytest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(
+    0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+)
 
 import push_sim_files as p  # noqa: E402
-
 
 GOOD_MD5 = "d41d8cd98f00b204e9800998ecf8427e"
 
 
 # --------------------------------------------------
 class FakeObj:
-    def __init__(self, size, checksum, chksum_raises=None, chksum_returns=None):
+    def __init__(
+        self, size, checksum, chksum_raises=None, chksum_returns=None
+    ):
         self.size = size
         # The catalog value, as python-irodsclient exposes it: a plain
         # attribute, and None when nothing was ever registered.
@@ -110,7 +113,11 @@ def test_size_mismatch_is_not_present():
     obj = FakeObj(size=17, checksum=GOOD_MD5)
     session = FakeSession(obj)
 
-    assert p.verify_irods(session, "/z/short", 4096) == (False, None, "size mismatch")
+    assert p.verify_irods(session, "/z/short", 4096) == (
+        False,
+        None,
+        "size mismatch",
+    )
     assert session.data_objects.opens == 0
 
 
@@ -122,7 +129,11 @@ def test_a_small_file_is_proved_by_reading_it_back():
     obj = FakeObj(size=0, checksum="md5:" + "0" * 32)
     session = FakeSession(obj, content=b"")
 
-    assert p.verify_irods(session, "/z/small", 0, readback_limit=10) == (True, GOOD_MD5, "read back")
+    assert p.verify_irods(session, "/z/small", 0, readback_limit=10) == (
+        True,
+        GOOD_MD5,
+        "read back",
+    )
     assert session.data_objects.opens == 1
 
 
@@ -134,12 +145,18 @@ def test_registered_checksum_is_used_without_reading_or_computing():
     obj = FakeObj(size=4096, checksum=GOOD_MD5)
     session = FakeSession(obj)
 
-    assert p.verify_irods(session, "/z/ok", 4096, readback_limit=0) == (True, GOOD_MD5, "registered checksum")
+    assert p.verify_irods(session, "/z/ok", 4096, readback_limit=0) == (
+        True,
+        GOOD_MD5,
+        "registered checksum",
+    )
     assert session.data_objects.opens == 0 and obj.chksum_calls == 0
 
 
 # --------------------------------------------------
-@pytest.mark.parametrize("registered", [f"md5:{GOOD_MD5}", f"  {GOOD_MD5.upper()}  "])
+@pytest.mark.parametrize(
+    "registered", [f"md5:{GOOD_MD5}", f"  {GOOD_MD5.upper()}  "]
+)
 def test_checksum_is_normalised(registered):
     """A "md5:" prefix, padding, or upper case still compares to our manifest"""
 
@@ -157,7 +174,11 @@ def test_a_failed_read_back_falls_through_to_the_registered_checksum(capsys):
     obj = FakeObj(size=4096, checksum=GOOD_MD5)
     session = FakeSession(obj, open_raises=OSError("connection reset"))
 
-    assert p.verify_irods(session, "/z/flaky", 4096) == (True, GOOD_MD5, "registered checksum")
+    assert p.verify_irods(session, "/z/flaky", 4096) == (
+        True,
+        GOOD_MD5,
+        "registered checksum",
+    )
     assert "could not read back" in capsys.readouterr().out
 
 
@@ -195,7 +216,11 @@ def test_an_unreadable_object_is_contained(capsys):
     obj = FakeObj(size=4096, checksum=None)
     session = FakeSession(obj, open_raises=HIERARCHY_ERROR(None))
 
-    assert p.verify_irods(session, "/z/broken", 4096, readback_limit=0) == (True, None, "unreadable")
+    assert p.verify_irods(session, "/z/broken", 4096, readback_limit=0) == (
+        True,
+        None,
+        "unreadable",
+    )
     assert "could not checksum" in capsys.readouterr().out
 
 
@@ -208,7 +233,9 @@ def test_unverifiable_file_never_reads_as_verified():
     """
 
     _present, remote_md5, _how = p.verify_irods(
-        FakeSession(FakeObj(size=4096, checksum=None), open_raises=RuntimeError("x")),
+        FakeSession(
+            FakeObj(size=4096, checksum=None), open_raises=RuntimeError("x")
+        ),
         "/z/broken",
         4096,
         readback_limit=0,
@@ -236,7 +263,9 @@ def test_skip_check_absent_object_is_zero_and_empty():
     """A path IRODS does not have cannot be skipped, and is not asked anything"""
 
     obj = FakeObj(size=10, checksum=GOOD_MD5)
-    size, md5 = p.remote_md5_and_size(FakeSession(obj, exists=False), "/z/gone")
+    size, md5 = p.remote_md5_and_size(
+        FakeSession(obj, exists=False), "/z/gone"
+    )
 
     assert (size, md5) == (0, "")
     assert obj.chksum_calls == 0
@@ -260,12 +289,17 @@ def test_skip_check_uses_the_registered_checksum():
 
 
 # --------------------------------------------------
-@pytest.mark.parametrize("registered", [f"md5:{GOOD_MD5}", f"  {GOOD_MD5.upper()}  "])
+@pytest.mark.parametrize(
+    "registered", [f"md5:{GOOD_MD5}", f"  {GOOD_MD5.upper()}  "]
+)
 def test_skip_check_normalises_the_checksum(registered):
     """A "md5:" prefix, padding, or upper case still compares to our manifest"""
 
     obj = FakeObj(size=4096, checksum=registered)
-    assert p.remote_md5_and_size(FakeSession(obj), "/z/ok") == (4096, GOOD_MD5)
+    assert p.remote_md5_and_size(FakeSession(obj), "/z/ok") == (
+        4096,
+        GOOD_MD5,
+    )
 
 
 # --------------------------------------------------
@@ -315,7 +349,9 @@ def test_stuck_object_is_queued_rather_than_skipped():
 
     local_size, local_md5 = 188689, "4386ca18466183940d42f2119c40e7b2"
     obj = FakeObj(size=0, checksum=None, chksum_raises=HIERARCHY_ERROR(None))
-    remote_size, remote_md5 = p.remote_md5_and_size(FakeSession(obj), "/z/stuck")
+    remote_size, remote_md5 = p.remote_md5_and_size(
+        FakeSession(obj), "/z/stuck"
+    )
 
     if local_md5 and remote_md5:
         can_skip = remote_md5 == local_md5.strip().lower()

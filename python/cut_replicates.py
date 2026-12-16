@@ -49,7 +49,11 @@ def get_args() -> Args:
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     parser.add_argument(
-        "-f", "--trajectory", required=True, metavar="FILE", help="Trajectory to cut"
+        "-f",
+        "--trajectory",
+        required=True,
+        metavar="FILE",
+        help="Trajectory to cut",
     )
     parser.add_argument(
         "-o", "--out", required=True, action="append", metavar="FILE",
@@ -59,7 +63,9 @@ def get_args() -> Args:
     if len(a.out) < 2:
         # Exit 1, not argparse's 2: a bad value is this run's refusal, and the
         # contract keeps 2 for an environment that lacks something.
-        sys.stderr.write(f"cutting into {len(a.out)} pieces is not a cut" + "\n")
+        sys.stderr.write(
+            f"cutting into {len(a.out)} pieces is not a cut" + "\n"
+        )
         sys.exit(1)
     return Args(a.trajectory, a.out)
 
@@ -72,7 +78,11 @@ def cut(path: str, outs: list[str]) -> dict:
     for o in outs:
         key = os.path.realpath(o)
         if key in named:
-            which = o if named[key] == o else f"{named[key]} and {o} are one file,"
+            which = (
+                o
+                if named[key] == o
+                else f"{named[key]} and {o} are one file,"
+            )
             raise ValueError(
                 f"{which} named for two pieces; each replicate needs a file of its own"
             )
@@ -88,7 +98,12 @@ def cut(path: str, outs: list[str]) -> dict:
     for i, dest in enumerate(outs):
         a, b = run.byte_range(i * per, (i + 1) * per)
         tf.write_piece(dest, run, per, [(path, a, b)])
-    return {"format": run.format, "frames": frames, "frames_each": per, "pieces": outs}
+    return {
+        "format": run.format,
+        "frames": frames,
+        "frames_each": per,
+        "pieces": outs,
+    }
 
 
 # --------------------------------------------------

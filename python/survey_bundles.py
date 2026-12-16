@@ -44,12 +44,20 @@ from common import stamp
 
 METADATA_NAME = "mdrepo-metadata.toml"
 DATA_DIR_DEFAULT = "/media/volume/mdrepo_bd/ddd/data"
-FIX_SMILES_DEFAULT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fix_ligand_smiles.py")
+FIX_SMILES_DEFAULT = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "fix_ligand_smiles.py"
+)
 TABLE_DEFAULT = os.path.expanduser("~/pdbbind_ligand_smiles.tsv")
 
 TALLY_KEYS = (
-    "fixed", "already", "no_toml", "no_row", "no_smiles",
-    "name_mismatch", "ambiguous", "error",
+    "fixed",
+    "already",
+    "no_toml",
+    "no_row",
+    "no_smiles",
+    "name_mismatch",
+    "ambiguous",
+    "error",
 )
 
 
@@ -71,33 +79,56 @@ def get_args() -> Args:
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     parser.add_argument(
-        "-d", "--data-dir", metavar="DIR", default=DATA_DIR_DEFAULT,
+        "-d",
+        "--data-dir",
+        metavar="DIR",
+        default=DATA_DIR_DEFAULT,
         help="Directory of local <name>.tgz / <name>.tgz.md5 pairs",
     )
     parser.add_argument(
-        "--fix-smiles", metavar="PATH", default=FIX_SMILES_DEFAULT,
+        "--fix-smiles",
+        metavar="PATH",
+        default=FIX_SMILES_DEFAULT,
         help="Path to fix_ligand_smiles.py",
     )
     parser.add_argument(
-        "-t", "--table", metavar="TSV", default=TABLE_DEFAULT,
+        "-t",
+        "--table",
+        metavar="TSV",
+        default=TABLE_DEFAULT,
         help="pdb_id/ligand_name/canonical_smiles table",
     )
     parser.add_argument(
-        "-o", "--out", metavar="TSV", required=True,
+        "-o",
+        "--out",
+        metavar="TSV",
+        required=True,
         help="Output TSV: bundle, classification, detail",
     )
     parser.add_argument(
-        "-w", "--workers", metavar="INT", type=int,
+        "-w",
+        "--workers",
+        metavar="INT",
+        type=int,
         default=min(32, os.cpu_count() or 4),
         help="Parallel bundles to scan at once",
     )
     parser.add_argument(
-        "--limit", metavar="INT", type=int, default=None,
+        "--limit",
+        metavar="INT",
+        type=int,
+        default=None,
         help="Survey only the first N ready bundles (testing)",
     )
     args = parser.parse_args()
-    return Args(args.data_dir, args.fix_smiles, args.table, args.out,
-                args.workers, args.limit)
+    return Args(
+        args.data_dir,
+        args.fix_smiles,
+        args.table,
+        args.out,
+        args.workers,
+        args.limit,
+    )
 
 
 # --------------------------------------------------
@@ -163,9 +194,16 @@ def classify_one(args: Args, bundle: str) -> tuple:
             fh.write(toml_bytes)
 
         proc = subprocess.run(
-            [sys.executable, args.fix_smiles, tmp_path,
-             "--table", args.table, "-n"],
-            capture_output=True, text=True,
+            [
+                sys.executable,
+                args.fix_smiles,
+                tmp_path,
+                "--table",
+                args.table,
+                "-n",
+            ],
+            capture_output=True,
+            text=True,
         )
     finally:
         os.remove(tmp_path)
@@ -179,7 +217,8 @@ def classify_one(args: Args, bundle: str) -> tuple:
             break
 
     detail_lines = [
-        ln.strip().replace(tmp_path, bundle) for ln in stdout.splitlines()
+        ln.strip().replace(tmp_path, bundle)
+        for ln in stdout.splitlines()
         if ln.strip().startswith(("!!", "~~", "ok "))
     ]
     detail = " | ".join(detail_lines) or (proc.stderr or "").strip()[:200]
@@ -203,8 +242,11 @@ def main() -> None:
                 parts = line.rstrip("\n").split("\t")
                 if parts and parts[0]:
                     already.add(parts[0])
-        print(f"{stamp()} resuming: {len(already):,} bundle(s) already "
-              f"in {args.out}", flush=True)
+        print(
+            f"{stamp()} resuming: {len(already):,} bundle(s) already "
+            f"in {args.out}",
+            flush=True,
+        )
 
     bundles = [b for b in ready_bundles(args.data_dir) if b not in already]
     if args.limit:
@@ -221,9 +263,7 @@ def main() -> None:
         with concurrent.futures.ProcessPoolExecutor(
             max_workers=args.workers
         ) as pool:
-            futures = {
-                pool.submit(classify_one, args, b): b for b in bundles
-            }
+            futures = {pool.submit(classify_one, args, b): b for b in bundles}
             for future in concurrent.futures.as_completed(futures):
                 bundle = futures[future]
                 try:
@@ -232,7 +272,10 @@ def main() -> None:
                     # One bundle's unexpected failure must never take the
                     # rest of an 8,000-bundle run down with it -- see the
                     # 2026-08-27 run that died on an uncaught EOFError.
-                    classification, detail = "error", f"{type(e).__name__}: {e}"
+                    classification, detail = (
+                        "error",
+                        f"{type(e).__name__}: {e}",
+                    )
                 tally[classification] = tally.get(classification, 0) + 1
                 out_fh.write(f"{bundle}\t{classification}\t{detail}\n")
                 out_fh.flush()
@@ -240,8 +283,10 @@ def main() -> None:
                 if done % 200 == 0:
                     print(f"{stamp()} {done:,}/{len(bundles):,}", flush=True)
 
-    print(f"{stamp()} done: " +
-          ", ".join(f"{k}={v}" for k, v in tally.items() if v))
+    print(
+        f"{stamp()} done: "
+        + ", ".join(f"{k}={v}" for k, v in tally.items() if v)
+    )
 
 
 if __name__ == "__main__":

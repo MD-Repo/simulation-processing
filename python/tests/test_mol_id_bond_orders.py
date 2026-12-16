@@ -25,11 +25,14 @@ def _ob_from_pdb(text: str):
 
 def _pdb(atoms) -> str:
     """HETATM lines for (name, element, x, y, z)."""
-    return "".join(
-        f"HETATM{i + 1:5d} {name:<4} LIG A   1    {x:8.3f}{y:8.3f}{z:8.3f}"
-        f"  1.00  0.00          {el:>2}\n"
-        for i, (name, el, x, y, z) in enumerate(atoms)
-    ) + "END\n"
+    return (
+        "".join(
+            f"HETATM{i + 1:5d} {name:<4} LIG A   1    {x:8.3f}{y:8.3f}{z:8.3f}"
+            f"  1.00  0.00          {el:>2}\n"
+            for i, (name, el, x, y, z) in enumerate(atoms)
+        )
+        + "END\n"
+    )
 
 
 def test_a_double_bond_bent_by_the_frame_is_still_double():
@@ -108,7 +111,8 @@ def test_a_residue_cut_from_a_chain_keeps_the_geometric_reading():
 def test_bond_orders_the_search_cannot_settle_are_left_to_openbabel():
     """Phytate with its twelve charges unwritten, as cpptraj writes a PDB: the
     search for bond orders has every phosphate oxygen to choose among, and
-    without a bound runs for hours. It gives up within the iteration budget."""
+    without a bound runs for hours. It gives up within the iteration budget.
+    """
 
     got = mol_id.structure_to_smiles(
         str(INPUTS / "phytate_embedded.pdb"), resname="IHP"
@@ -182,7 +186,17 @@ def test_a_thiazole_listed_sulfur_first_is_read_on_a_second_pass():
 
 
 def test_charmm_ions_are_background():
-    for resname in ("SOD", "POT", "CLA", "CAL", "CES", "LIT", "RUB", "BAR", "CAD"):
+    for resname in (
+        "SOD",
+        "POT",
+        "CLA",
+        "CAL",
+        "CES",
+        "LIT",
+        "RUB",
+        "BAR",
+        "CAD",
+    ):
         assert mol_id._is_skipped_residue(resname), resname
 
 

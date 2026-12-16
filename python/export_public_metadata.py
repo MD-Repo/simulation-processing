@@ -228,7 +228,9 @@ def agent_imported(sim_dir: str, ids: List[int]) -> List[int]:
             try:
                 record = json.load(fh)
             except json.JSONDecodeError as e:
-                raise ValueError(f"MDR{i:08}.json: not valid JSON ({e})") from e
+                raise ValueError(
+                    f"MDR{i:08}.json: not valid JSON ({e})"
+                ) from e
         if not isinstance(record, dict):
             raise ValueError(f"MDR{i:08}.json: not a JSON object")
         flag = record.get("is_agent_imported")
@@ -272,7 +274,9 @@ def write_index(build_dir: str, sim_dir: str, server: str) -> int:
         "agent_imported": [f"MDR{i:08}" for i in agent],
     }
 
-    with open(os.path.join(build_dir, "index.json"), "wt", encoding="UTF-8") as fh:
+    with open(
+        os.path.join(build_dir, "index.json"), "wt", encoding="UTF-8"
+    ) as fh:
         json.dump(index, fh, indent=2)
         fh.write("\n")
 
@@ -327,7 +331,9 @@ def prune_remote(conn: fabric.Connection, keep: int) -> None:
         f"ls -1 {REMOTE_DIR}/mdrepo-metadata-????-??-??.tar.gz 2>/dev/null || true",
         hide=True,
     )
-    dated = sorted(line.strip() for line in listing.stdout.splitlines() if line.strip())
+    dated = sorted(
+        line.strip() for line in listing.stdout.splitlines() if line.strip()
+    )
 
     # Names sort chronologically because the date is ISO-8601, so the tail of
     # the sorted list is the newest.
@@ -355,26 +361,36 @@ def main() -> None:
         else:
             sys.exit(f"Missing env '{key}'")
 
-    dsn = get_env("PRODUCTION_DSN" if args.server == "prod" else "STAGING_DSN")
+    dsn = get_env(
+        "PRODUCTION_DSN" if args.server == "prod" else "STAGING_DSN"
+    )
 
     date = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
     tar_name = f"mdrepo-metadata-{date}.tar.gz"
 
     # mkdtemp, not a fixed path: two overlapping runs must not write into each
     # other's export. The whole tree is removed in the finally below.
-    build_root = tempfile.mkdtemp(prefix="mdrepo-metadata-", dir=args.work_dir)
+    build_root = tempfile.mkdtemp(
+        prefix="mdrepo-metadata-", dir=args.work_dir
+    )
     try:
         build_dir = os.path.join(build_root, "build")
         sim_dir = os.path.join(build_dir, "simulations")
         os.makedirs(build_dir)
 
         run_export(args, dsn, sim_dir)
-        exported = len([n for n in os.listdir(sim_dir) if n.endswith(".json")])
+        exported = len(
+            [n for n in os.listdir(sim_dir) if n.endswith(".json")]
+        )
 
         removed = prune_hidden(sim_dir, visible_ids(dsn))
         if removed:
             ids = ", ".join(f"MDR{i:08}" for i in removed[:10])
-            more = f" (and {len(removed) - 10} more)" if len(removed) > 10 else ""
+            more = (
+                f" (and {len(removed) - 10} more)"
+                if len(removed) > 10
+                else ""
+            )
             print(f"Dropped {len(removed)} no longer visible: {ids}{more}")
 
         try:
@@ -431,7 +447,9 @@ def main() -> None:
         push(conn, latest_sum_path, f"{REMOTE_DIR}/{LATEST_NAME}.sha256")
 
         prune_remote(conn, args.keep)
-        print(f"Done, pushed metadata to '{media_host}:{REMOTE_DIR}/{tar_name}'")
+        print(
+            f"Done, pushed metadata to '{media_host}:{REMOTE_DIR}/{tar_name}'"
+        )
     finally:
         shutil.rmtree(build_root, ignore_errors=True)
 
