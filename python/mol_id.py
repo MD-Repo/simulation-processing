@@ -411,7 +411,9 @@ def find_ligand_resnames(universe, notes: Optional[list] = None) -> dict:
     linked = _polymer_residues(universe, counts)
     for n in list(counts):
         residues = universe.residues[universe.residues.resnames == n]
-        if not (len(residues) and all(r.resindex in linked for r in residues)):
+        if not (
+            len(residues) and all(r.resindex in linked for r in residues)
+        ):
             continue
         first = residues[0]
         where = f"{n} {first.resid}"
@@ -756,7 +758,9 @@ def _whole_positions(sel):
             for j in adjacent[i]:
                 if placed[j]:
                     continue
-                step = minimize_vectors((pos[j] - out[i]).reshape(1, 3), box)[0]
+                step = minimize_vectors((pos[j] - out[i]).reshape(1, 3), box)[
+                    0
+                ]
                 out[j] = out[i] + step
                 placed[j] = True
                 queue.append(j)
@@ -857,12 +861,18 @@ def _attached_group(sel):
         return None
     heavy = [a.GetAtomicNum() != 1 for a in atoms]
     adj = {
-        i: [n.GetIdx() - 1 for n in ob.OBAtomAtomIter(a) if heavy[n.GetIdx() - 1]]
+        i: [
+            n.GetIdx() - 1
+            for n in ob.OBAtomAtomIter(a)
+            if heavy[n.GetIdx() - 1]
+        ]
         for i, a in enumerate(atoms)
         if heavy[i]
     }
     ca = names.index("CA")
-    backbone = {i for i, n in enumerate(names) if heavy[i] and n in _BACKBONE_ATOMS}
+    backbone = {
+        i for i, n in enumerate(names) if heavy[i] and n in _BACKBONE_ATOMS
+    }
 
     # Carbons out from CA, stopping at the first heteroatoms.
     amino, stack, joins = {ca}, [ca], []
@@ -1124,7 +1134,10 @@ def _implausible(atom) -> bool:
         or (
             q > 0
             and atom.GetAtomicNum() == 16
-            and any(b.GetBondType() != Chem.BondType.SINGLE for b in atom.GetBonds())
+            and any(
+                b.GetBondType() != Chem.BondType.SINGLE
+                for b in atom.GetBonds()
+            )
         )
     )
 

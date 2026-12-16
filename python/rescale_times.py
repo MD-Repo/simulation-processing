@@ -123,7 +123,9 @@ def rescale(path: str, factor: float) -> dict:
         for fr in frames:
             scaled = fr.time * factor
             fh.seek(fr.time_offset)
-            fh.write(struct.pack(fr.order + ("d" if fr.wide else "f"), scaled))
+            fh.write(
+                struct.pack(fr.order + ("d" if fr.wide else "f"), scaled)
+            )
         fh.flush()
         os.fsync(fh.fileno())
     return {"format": fmt, "frames": len(frames)}
@@ -135,12 +137,16 @@ def main() -> None:
     name = os.path.basename(args.trajectory)
     fmt = None
     try:
-        fmt = tf.identify(args.trajectory)  # a path that is no file fails here
+        fmt = tf.identify(
+            args.trajectory
+        )  # a path that is no file fails here
         if fmt == "hdf5":
             try:
                 import h5py  # noqa: F401
             except ImportError:
-                sys.stderr.write(f"h5py is not installed in {sys.executable}\n")
+                sys.stderr.write(
+                    f"h5py is not installed in {sys.executable}\n"
+                )
                 sys.exit(2)
         report = rescale(args.trajectory, args.factor)
     except tf.Refused as e:

@@ -139,7 +139,9 @@ def get_args() -> Args:
     args = parser.parse_args()
 
     if not args.irods_env or not os.path.isfile(args.irods_env):
-        parser.error(f'Invalid or missing --irods-env file "{args.irods_env}"')
+        parser.error(
+            f'Invalid or missing --irods-env file "{args.irods_env}"'
+        )
 
     if args.size_mb < 1:
         parser.error("--size-mb must be at least 1")
@@ -172,7 +174,9 @@ def main() -> None:
     )
 
     if result.ok:
-        status(f"IRODS write canary OK ({result.detail}) in {result.elapsed:.1f}s")
+        status(
+            f"IRODS write canary OK ({result.detail}) in {result.elapsed:.1f}s"
+        )
         sys.exit(0)
 
     # Printed unconditionally, not through status(): a caller running without
@@ -280,7 +284,9 @@ def run_canary(
             session.collections.create(collection)
 
         status(f"Putting {remote_path}")
-        session.data_objects.put(local_path, remote_path, **{kw.FORCE_FLAG_KW: ""})
+        session.data_objects.put(
+            local_path, remote_path, **{kw.FORCE_FLAG_KW: ""}
+        )
         wrote_remote = True
 
         # Verification 1: the server's own checksum. Catches bytes that never
@@ -338,7 +344,8 @@ def run_canary(
             )
 
         return CanaryResult(
-            True, f"{len(payload):,} bytes, md5 {local_md5[:8]}, verified twice",
+            True,
+            f"{len(payload):,} bytes, md5 {local_md5[:8]}, verified twice",
             elapsed(),
         )
 
@@ -355,7 +362,9 @@ def run_canary(
     finally:
         signal.alarm(0)
         signal.signal(signal.SIGALRM, old_handler)
-        _cleanup(session, remote_path if wrote_remote else None, local_path, status)
+        _cleanup(
+            session, remote_path if wrote_remote else None, local_path, status
+        )
 
 
 # --------------------------------------------------
@@ -369,9 +378,10 @@ def _make_payload(size_mb: int, nonce: str) -> bytes:
     read-back.
     """
 
-    return (f"mdrepo-write-canary {nonce}\n".encode() + os.urandom(size_mb * 1024 * 1024))[
-        : size_mb * 1024 * 1024
-    ]
+    return (
+        f"mdrepo-write-canary {nonce}\n".encode()
+        + os.urandom(size_mb * 1024 * 1024)
+    )[: size_mb * 1024 * 1024]
 
 
 # --------------------------------------------------
@@ -411,7 +421,10 @@ def _cleanup(
     except FileNotFoundError:
         pass
     except OSError as e:
-        print(f"{stamp()} WARNING: could not remove {local_path}: {e}", flush=True)
+        print(
+            f"{stamp()} WARNING: could not remove {local_path}: {e}",
+            flush=True,
+        )
 
 
 # --------------------------------------------------

@@ -119,7 +119,9 @@ def main() -> None:
         report = signature(args.topology, args.first, args.last)
     except Exception as e:
         reason = " ".join(str(e).split())
-        sys.stderr.write(f"reading {os.path.basename(args.topology)}: {reason}\n")
+        sys.stderr.write(
+            f"reading {os.path.basename(args.topology)}: {reason}\n"
+        )
         sys.exit(1)
     print(json.dumps(report._asdict()))
 

@@ -192,7 +192,9 @@ def main() -> None:
     ssl_context = ssl.create_default_context(purpose=ssl.Purpose.SERVER_AUTH)
     failed = 0
 
-    with iRODSSession(irods_env_file=args.irods_env, ssl_context=ssl_context) as session:
+    with iRODSSession(
+        irods_env_file=args.irods_env, ssl_context=ssl_context
+    ) as session:
         for sim in stored:
             failed += revoke_stored(session, cur, sim, args.dry_run)
 
@@ -208,7 +210,9 @@ def main() -> None:
 
 
 # --------------------------------------------------
-def find_hidden(cur, contributor: Optional[int], sim_ids: List[int]) -> List[Hidden]:
+def find_hidden(
+    cur, contributor: Optional[int], sim_ids: List[int]
+) -> List[Hidden]:
     """Simulations that are not released, optionally narrowed"""
 
     sql = """
@@ -260,7 +264,10 @@ def revoke_stored(session, cur, sim: Hidden, dry_run: bool) -> int:
         """,
         (sim.id, sim.stored_ticket),
     )
-    print(f"  {label}: {outcome}, column cleared ({cur.rowcount} row)", flush=True)
+    print(
+        f"  {label}: {outcome}, column cleared ({cur.rowcount} row)",
+        flush=True,
+    )
     return 0
 
 
@@ -278,7 +285,10 @@ def sweep(session, hidden: List[Hidden], args: Args) -> int:
     T = TicketQuery.Ticket
     found = failed = matched = 0
 
-    print(f"{stamp()} Sweeping the catalog in batches of {args.batch_size}", flush=True)
+    print(
+        f"{stamp()} Sweeping the catalog in batches of {args.batch_size}",
+        flush=True,
+    )
     for start in range(0, len(hidden), args.batch_size):
         batch = hidden[start : start + args.batch_size]
         tops = [f"{root}/MDR{sim.id:08d}" for sim in batch]
@@ -288,9 +298,9 @@ def sweep(session, hidden: List[Hidden], args: Args) -> int:
             rows = []
             if objects:
                 rows = list(
-                    session.query(T.string, T.object_id, T.object_type, T.create_time).filter(
-                        In(T.object_id, [str(i) for i in objects])
-                    )
+                    session.query(
+                        T.string, T.object_id, T.object_type, T.create_time
+                    ).filter(In(T.object_id, [str(i) for i in objects]))
                 )
         except Exception as e:
             print(
@@ -328,7 +338,10 @@ def sweep(session, hidden: List[Hidden], args: Args) -> int:
 
         done = min(start + args.batch_size, len(hidden))
         if done % 1000 < args.batch_size or done == len(hidden):
-            print(f"{stamp()}   {done:,} of {len(hidden):,} swept, {found:,} untracked ticket(s)", flush=True)
+            print(
+                f"{stamp()}   {done:,} of {len(hidden):,} swept, {found:,} untracked ticket(s)",
+                flush=True,
+            )
 
     print(
         f"{stamp()} Sweep found {found:,} untracked ticket(s), "
@@ -353,17 +366,23 @@ def object_ids(session, tops: List[str]) -> Dict[int, str]:
         collections.extend(level)
         names = [
             row[Collection.name]
-            for row in session.query(Collection.name).filter(In(Collection.parent_name, level))
+            for row in session.query(Collection.name).filter(
+                In(Collection.parent_name, level)
+            )
         ]
         level = names
 
-    for row in session.query(Collection.id, Collection.name).filter(In(Collection.name, collections)):
-        objects[row[Collection.id]] = row[Collection.name]
-
-    for row in session.query(DataObject.id, DataObject.name, Collection.name).filter(
+    for row in session.query(Collection.id, Collection.name).filter(
         In(Collection.name, collections)
     ):
-        objects[row[DataObject.id]] = f"{row[Collection.name]}/{row[DataObject.name]}"
+        objects[row[Collection.id]] = row[Collection.name]
+
+    for row in session.query(
+        DataObject.id, DataObject.name, Collection.name
+    ).filter(In(Collection.name, collections)):
+        objects[row[DataObject.id]] = (
+            f"{row[Collection.name]}/{row[DataObject.name]}"
+        )
 
     return objects
 

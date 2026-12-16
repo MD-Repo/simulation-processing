@@ -108,7 +108,11 @@ def get_args() -> Args:
         help="The release's topology, of the whole system or of the saved atoms",
     )
     parser.add_argument(
-        "-l", "--selection", required=True, metavar="SEL", help="MDAnalysis selection"
+        "-l",
+        "--selection",
+        required=True,
+        metavar="SEL",
+        help="MDAnalysis selection",
     )
     parser.add_argument(
         "-o", "--out", required=True, metavar="PDB", help="Structure to write"
@@ -119,7 +123,9 @@ def get_args() -> Args:
 
 # --------------------------------------------------
 # --------------------------------------------------
-def subset(structure: str, topology: Optional[str], selection: str, out: str) -> Report:
+def subset(
+    structure: str, topology: Optional[str], selection: str, out: str
+) -> Report:
     """Write the atoms the selection picks as a PDB at out and report on them."""
 
     warnings.filterwarnings("ignore")
@@ -130,7 +136,9 @@ def subset(structure: str, topology: Optional[str], selection: str, out: str) ->
     # A .tpr structure is its own topology, so the atoms' places in it are
     # known and it can be cut to them: with no topology named, or with one
     # MDAnalysis reads only with its includes (a .top beside the .tpr).
-    if s.lower().endswith(".tpr") and not (t and t.lower().endswith(SELF_CONTAINED)):
+    if s.lower().endswith(".tpr") and not (
+        t and t.lower().endswith(SELF_CONTAINED)
+    ):
         t = s
     top, whole, from_top = None, None, False
     if t and t != s and t.lower().endswith(SELF_CONTAINED):
@@ -176,7 +184,12 @@ def subset(structure: str, topology: Optional[str], selection: str, out: str) ->
         bonds = None
 
     released, mismatches, examples = False, 0, []
-    if t and whole and (top is not None or t == s) and len(ag) == len(u.atoms):
+    if (
+        t
+        and whole
+        and (top is not None or t == s)
+        and len(ag) == len(u.atoms)
+    ):
         released = True
     if top is not None and not whole:
         ref = top.atoms
@@ -187,7 +200,9 @@ def subset(structure: str, topology: Optional[str], selection: str, out: str) ->
                 f"the released topology holds {len(ref)} atoms and the selection {len(ag)}"
             ]
         else:
-            d = np.nonzero((ag.names != ref.names) | (ag.resnames != ref.resnames))[0]
+            d = np.nonzero(
+                (ag.names != ref.names) | (ag.resnames != ref.resnames)
+            )[0]
             mismatches = int(len(d))
             examples = [
                 "atom %d: selected %s %s%d, released %s %s%d"
@@ -219,7 +234,11 @@ def subset(structure: str, topology: Optional[str], selection: str, out: str) ->
                 elements = psf_elements.fill_elements(
                     pdb, t, ag.indices.tolist()
                 ).as_dict()
-            elif released and mismatches == 0 and psf_elements.pdb_lacks_elements(pdb):
+            elif (
+                released
+                and mismatches == 0
+                and psf_elements.pdb_lacks_elements(pdb)
+            ):
                 # The atoms are the released .psf's, name for name: where the
                 # structure they were read from had no elements, it gives them.
                 elements = psf_elements.fill_elements(pdb, t).as_dict()
@@ -247,8 +266,12 @@ def main() -> None:
         sys.exit(2)
 
     try:
-        report = subset(args.structure, args.topology, args.selection, args.out)
-    except Exception as e:  # subset() staged its output: nothing is left behind
+        report = subset(
+            args.structure, args.topology, args.selection, args.out
+        )
+    except (
+        Exception
+    ) as e:  # subset() staged its output: nothing is left behind
         # The reason is the last line of stderr, so it has to be one line.
         reason = " ".join(str(e).split())
         sys.stderr.write(

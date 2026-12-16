@@ -284,8 +284,12 @@ def compare(smi1: str, smi2: str) -> dict:
     else:
         # Same toolkit as the pair above, or the fragment check would compare
         # a 1.07.3 layer against a 1.04 one.
-        main_conn1 = conn1 if not dropped1 else connectivity_of(main1, inchi_software)
-        main_conn2 = conn2 if not dropped2 else connectivity_of(main2, inchi_software)
+        main_conn1 = (
+            conn1 if not dropped1 else connectivity_of(main1, inchi_software)
+        )
+        main_conn2 = (
+            conn2 if not dropped2 else connectivity_of(main2, inchi_software)
+        )
         same_connectivity_largest_fragment = (
             main_conn1 == main_conn2 and main_conn1 != ""
         )
@@ -306,7 +310,9 @@ def compare(smi1: str, smi2: str) -> dict:
     # hydrogens adrift because an imine was perceived as a saturated ring
     # plus free ammonia -- this stays False and the BLOCK stands.
     same_gross_formula = formula1 == formula2
-    multi_fragment = len(split_fragments(can1)) > 1 or len(split_fragments(can2)) > 1
+    multi_fragment = (
+        len(split_fragments(can1)) > 1 or len(split_fragments(can2)) > 1
+    )
     fragment_artifact = (
         multi_fragment
         and inchi_available
@@ -394,10 +400,17 @@ def main():
     parser = argparse.ArgumentParser(
         description="Compare two SMILES strings at multiple levels of strictness."
     )
-    parser.add_argument("smiles1", metavar="SMILES_1", help="First SMILES string")
-    parser.add_argument("smiles2", metavar="SMILES_2", help="Second SMILES string")
     parser.add_argument(
-        "-o", "--outfile", metavar="FILE", help="Write JSON output to FILE instead of stdout"
+        "smiles1", metavar="SMILES_1", help="First SMILES string"
+    )
+    parser.add_argument(
+        "smiles2", metavar="SMILES_2", help="Second SMILES string"
+    )
+    parser.add_argument(
+        "-o",
+        "--outfile",
+        metavar="FILE",
+        help="Write JSON output to FILE instead of stdout",
     )
     args = parser.parse_args()
 

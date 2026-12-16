@@ -189,7 +189,9 @@ def get_args() -> Args:
         parser.error(f"--threshold must be at least 1, not {args.threshold}")
 
     if args.repeat_after < 0:
-        parser.error(f"--repeat-after cannot be negative ({args.repeat_after})")
+        parser.error(
+            f"--repeat-after cannot be negative ({args.repeat_after})"
+        )
 
     return Args(
         label=args.label,
@@ -236,7 +238,9 @@ def collapse_tracebacks(text: str) -> str:
 def message_tail(output: str) -> str:
     """The last TAIL_LINES lines of output, with tracebacks collapsed"""
 
-    return "\n".join(collapse_tracebacks(output).strip().splitlines()[-TAIL_LINES:])
+    return "\n".join(
+        collapse_tracebacks(output).strip().splitlines()[-TAIL_LINES:]
+    )
 
 
 # --------------------------------------------------
@@ -311,14 +315,20 @@ def parse_time(value: Optional[str]) -> Optional[datetime]:
         return None
 
     try:
-        return datetime.strptime(value, TIME_FORMAT).replace(tzinfo=timezone.utc)
+        return datetime.strptime(value, TIME_FORMAT).replace(
+            tzinfo=timezone.utc
+        )
     except ValueError:
         return None
 
 
 # --------------------------------------------------
 def should_alert(
-    state: Dict[str, Any], failures: int, threshold: int, repeat_after: float, now: datetime
+    state: Dict[str, Any],
+    failures: int,
+    threshold: int,
+    repeat_after: float,
+    now: datetime,
 ) -> bool:
     """Decide whether this failing run is worth a message
 
@@ -346,7 +356,9 @@ def main() -> None:
     """Make a jazz noise here"""
 
     args = get_args()
-    load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
+    load_dotenv(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+    )
 
     try:
         proc = subprocess.run(
@@ -388,7 +400,9 @@ def main() -> None:
             # A previous success may already have zeroed the count while its
             # own recovery message failed to send; that run parked the number
             # here so this one can still report it.
-            failures = int(state.get("failures_at_recovery", failures) or failures)
+            failures = int(
+                state.get("failures_at_recovery", failures) or failures
+            )
             since = state.get("first_failure", "unknown")
             message = (
                 f"CRON RECOVERED: {args.label} succeeded after "
@@ -411,7 +425,9 @@ def main() -> None:
     # old alerted_at in place would instead hold the new failure silent until
     # --repeat-after came round, which is the one thing this must not do.
     if "failures_at_recovery" in state:
-        print(f"{args.label}: recovered and failed again, starting a new episode")
+        print(
+            f"{args.label}: recovered and failed again, starting a new episode"
+        )
         state = {}
 
     failures = int(state.get("consecutive_failures", 0) or 0) + 1

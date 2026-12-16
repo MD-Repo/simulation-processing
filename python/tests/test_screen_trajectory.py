@@ -30,7 +30,9 @@ import numpy as np
 import pytest
 from scipy.io import netcdf_file
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(
+    0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+)
 
 import screen_trajectory as s  # noqa: E402
 
@@ -62,7 +64,9 @@ def write_nc(path, coords, lengths, angles, times="index"):
     var = out.createVariable("cell_spatial", "c", ("cell_spatial",))
     var[:] = np.array(list("abc"), dtype="c")
     var = out.createVariable("cell_angular", "c", ("cell_angular", "label"))
-    var[:] = np.array([list("alpha"), list("beta "), list("gamma")], dtype="c")
+    var[:] = np.array(
+        [list("alpha"), list("beta "), list("gamma")], dtype="c"
+    )
 
     if times is not None:
         var = out.createVariable("time", "f", ("frame",))
@@ -72,9 +76,7 @@ def write_nc(path, coords, lengths, angles, times="index"):
         else:
             var[:] = np.asarray(times, dtype=np.float32)
 
-    var = out.createVariable(
-        "coordinates", "f", ("frame", "atom", "spatial")
-    )
+    var = out.createVariable("coordinates", "f", ("frame", "atom", "spatial"))
     var.units = "angstrom"
     var[:] = coords
 
@@ -339,7 +341,9 @@ def boxes(n, lengths=(50.0, 50.0, 50.0), angles=(90.0, 90.0, 90.0)):
 @pytest.mark.parametrize("ext", ["xtc", "trr", "dcd"])
 def test_a_healthy_trajectory_passes_in_every_format(tmp_path, ext):
     coords, _, _ = healthy()
-    path = write_via_mdanalysis(tmp_path / f"clean.{ext}", coords, boxes(FRAMES))
+    path = write_via_mdanalysis(
+        tmp_path / f"clean.{ext}", coords, boxes(FRAMES)
+    )
 
     verdict = s.screen(path)
 
@@ -359,7 +363,9 @@ def test_non_finite_coordinates_are_caught_in_every_format(tmp_path, ext):
 
     coords, _, _ = healthy()
     coords[2, 3] = np.nan
-    path = write_via_mdanalysis(tmp_path / f"nan.{ext}", coords, boxes(FRAMES))
+    path = write_via_mdanalysis(
+        tmp_path / f"nan.{ext}", coords, boxes(FRAMES)
+    )
 
     problem = s.screen(path).problem
 
@@ -592,7 +598,9 @@ def test_the_limit_follows_each_frames_box():
         (250_425.0, "6mlh Pro_lig33"),
     ],
 )
-def test_ddd_damaged_last_frames_the_old_screen_missed(tmp_path, distance, source):
+def test_ddd_damaged_last_frames_the_old_screen_missed(
+    tmp_path, distance, source
+):
     """
     The five of the twelve that stay under 1e6 A
 
@@ -665,7 +673,9 @@ def test_a_jump_across_a_read_chunk_is_caught(tmp_path):
 
     frames = s.CHUNK_FRAMES + 10
     coords, lengths, angles = steady(frames=frames)
-    coords[s.CHUNK_FRAMES:, :CHAIN] += (direction() * 20_000.0).astype(np.float32)
+    coords[s.CHUNK_FRAMES :, :CHAIN] += (direction() * 20_000.0).astype(
+        np.float32
+    )
 
     path = write_nc(tmp_path / "chunk.nc", coords, lengths, angles)
     problem = s.screen(path).problem
@@ -707,7 +717,9 @@ def test_a_wrapped_trajectory_passes(tmp_path, ext):
         path = write_nc(tmp_path / "wrapped.nc", coords, lengths, angles)
     else:
         path = write_via_mdanalysis(
-            tmp_path / "wrapped.xtc", coords, boxes(FRAMES, lengths=(box, box, box))
+            tmp_path / "wrapped.xtc",
+            coords,
+            boxes(FRAMES, lengths=(box, box, box)),
         )
 
     assert s.screen(path).problem is None
@@ -779,7 +791,9 @@ def test_joined_runs_pass_and_the_note_says_so(tmp_path, ext, times):
     coords[3:, :CHAIN] += (direction() * 20_000.0).astype(np.float32)
 
     if ext == "nc":
-        path = write_nc(tmp_path / "joined.nc", coords, lengths, angles, times)
+        path = write_nc(
+            tmp_path / "joined.nc", coords, lengths, angles, times
+        )
     else:
         path = write_via_mdanalysis(
             tmp_path / f"joined.{ext}", coords, boxes(FRAMES), times
@@ -802,7 +816,9 @@ def test_dcd_cannot_carry_a_gap_so_its_jumps_are_refused(tmp_path):
     coords, _, _ = steady()
     coords[3:, :CHAIN] += (direction() * 20_000.0).astype(np.float32)
     times = [0.0, 10.0, 20.0, 5000.0, 5010.0, 5020.0]
-    path = write_via_mdanalysis(tmp_path / "joined.dcd", coords, boxes(FRAMES), times)
+    path = write_via_mdanalysis(
+        tmp_path / "joined.dcd", coords, boxes(FRAMES), times
+    )
 
     problem = s.screen(path).problem
 
@@ -819,7 +835,9 @@ def test_dcd_cannot_carry_a_gap_so_its_jumps_are_refused(tmp_path):
     ],
     ids=["garbage-time", "zero-time"],
 )
-def test_a_damaged_last_frame_with_a_damaged_time_is_still_caught(tmp_path, times):
+def test_a_damaged_last_frame_with_a_damaged_time_is_still_caught(
+    tmp_path, times
+):
     coords, lengths, angles = steady()
     move_chain(coords, FRAMES - 1, 250_425.0)
 
@@ -840,14 +858,18 @@ def test_no_time_variable_tests_every_step_and_says_so(tmp_path):
     """
 
     coords, lengths, angles = steady()
-    path = write_nc(tmp_path / "notime.nc", coords, lengths, angles, times=None)
+    path = write_nc(
+        tmp_path / "notime.nc", coords, lengths, angles, times=None
+    )
 
     verdict = s.screen(path)
     assert verdict.problem is None
     assert "no usable frame times" in verdict.note
 
     coords[3:, :CHAIN] += (direction() * 20_000.0).astype(np.float32)
-    path = write_nc(tmp_path / "notime-jump.nc", coords, lengths, angles, times=None)
+    path = write_nc(
+        tmp_path / "notime-jump.nc", coords, lengths, angles, times=None
+    )
 
     problem = s.screen(path).problem
     assert problem is not None

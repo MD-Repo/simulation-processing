@@ -45,7 +45,11 @@ cg = _load_module()
 
 
 def make_dcd_header(
-    nsavc=25000, delta=0.0818193182349205, charmm_version=24, endian="<", nset=2000
+    nsavc=25000,
+    delta=0.0818193182349205,
+    charmm_version=24,
+    endian="<",
+    nset=2000,
 ):
     """A 92-byte DCD header, the only part dcd_sampling_ps() reads.
 
@@ -94,7 +98,9 @@ def test_charmm_and_xplor_store_delta_at_different_widths(tmp_path):
     garbage, so the CHARMM-version flag has to be honoured.
     """
 
-    charmm = cg.dcd_sampling_ps(write_dcd(tmp_path, "c.dcd", charmm_version=24))
+    charmm = cg.dcd_sampling_ps(
+        write_dcd(tmp_path, "c.dcd", charmm_version=24)
+    )
     xplor = cg.dcd_sampling_ps(write_dcd(tmp_path, "x.dcd", charmm_version=0))
     assert charmm == pytest.approx(xplor, rel=1e-6)
 
@@ -124,7 +130,9 @@ def test_spacing_scales_with_nsavc(tmp_path):
         ({"delta": -1.0}, "negative timestep"),
     ],
 )
-def test_rejects_headers_that_would_poison_the_arithmetic(tmp_path, kwargs, why):
+def test_rejects_headers_that_would_poison_the_arithmetic(
+    tmp_path, kwargs, why
+):
     """None falls back to the declaration; a bad number becomes a public record."""
 
     assert cg.dcd_sampling_ps(write_dcd(tmp_path, **kwargs)) is None, why
@@ -170,7 +178,10 @@ def test_marker_line_is_what_mdr_process_parses(capsys):
     assert float(line.split("=")[1]) == 100.00000029814058
 
     cg.report_source_sampling(None)
-    assert capsys.readouterr().out.strip() == "[mdrepo] source_sampling_ps=unknown"
+    assert (
+        capsys.readouterr().out.strip()
+        == "[mdrepo] source_sampling_ps=unknown"
+    )
 
 
 def test_time_action_emits_nothing_when_nothing_was_recovered():

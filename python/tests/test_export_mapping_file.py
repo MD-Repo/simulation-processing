@@ -107,8 +107,11 @@ def test_inchikey_query_filters_on_visibility():
     """
 
     source = (PY_DIR / "export_mapping_file.py").read_text()
-    branch = source[source.index('elif args.mapping == "inchikey"'):
-                    source.index("fieldnames = [\"inchikey\"")]
+    branch = source[
+        source.index('elif args.mapping == "inchikey"') : source.index(
+            'fieldnames = ["inchikey"'
+        )
+    ]
 
     assert "{VISIBLE_SIM}" in branch
     assert "join md_simulation s on s.id = l.simulation_id" in branch
@@ -143,9 +146,11 @@ def test_all_three_mappings_share_the_same_three_columns():
 
     source = (PY_DIR / "export_mapping_file.py").read_text()
 
-    for expected in ('fieldnames = ["uniprot_id", "url", "simulations"]',
-                     'fieldnames = ["pdb_id", "url", "simulations"]',
-                     'fieldnames = ["inchikey", "url", "simulations"]'):
+    for expected in (
+        'fieldnames = ["uniprot_id", "url", "simulations"]',
+        'fieldnames = ["pdb_id", "url", "simulations"]',
+        'fieldnames = ["inchikey", "url", "simulations"]',
+    ):
         assert expected in source, expected
 
 

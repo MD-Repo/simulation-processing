@@ -36,7 +36,10 @@ def test_inchi_comes_from_rdkit_not_openbabel():
 
     mol = cs.parse_smiles("CCO")
 
-    assert cs._inchi_rdkit(cs.to_canonical(mol)) == "InChI=1S/C2H6O/c1-2-3/h3H,2H2,1H3"
+    assert (
+        cs._inchi_rdkit(cs.to_canonical(mol))
+        == "InChI=1S/C2H6O/c1-2-3/h3H,2H2,1H3"
+    )
     assert cs.to_inchi(mol) == cs._inchi_rdkit(cs.to_canonical(mol))
 
 
@@ -56,7 +59,9 @@ def test_to_inchi_falls_back_rather_than_returning_nothing():
     structures and turn their verdicts into "unverifiable".
     """
 
-    assert cs.to_inchi(cs.parse_smiles(IMPOSSIBLE_VALENCE)).startswith("InChI=1S/")
+    assert cs.to_inchi(cs.parse_smiles(IMPOSSIBLE_VALENCE)).startswith(
+        "InChI=1S/"
+    )
 
 
 def test_a_pair_is_never_computed_by_two_different_toolkits():
@@ -70,10 +75,15 @@ def test_a_pair_is_never_computed_by_two_different_toolkits():
 
     good, bad = "CCO", IMPOSSIBLE_VALENCE
 
-    assert cs.inchi_pair(cs.parse_smiles(good), cs.parse_smiles(good))[2] == cs.RDKIT
+    assert (
+        cs.inchi_pair(cs.parse_smiles(good), cs.parse_smiles(good))[2]
+        == cs.RDKIT
+    )
 
     for left, right in ((good, bad), (bad, good), (bad, bad)):
-        i1, i2, software = cs.inchi_pair(cs.parse_smiles(left), cs.parse_smiles(right))
+        i1, i2, software = cs.inchi_pair(
+            cs.parse_smiles(left), cs.parse_smiles(right)
+        )
         assert software == cs.OPENBABEL, (left, right)
         assert i1.startswith("InChI=1S/") and i2.startswith("InChI=1S/")
         # And the fallback really did recompute BOTH, not just the failing one.
@@ -87,7 +97,8 @@ def test_compare_reports_which_toolkit_it_used():
 
     assert cs.compare("CCO", "CCC")["inchi_software"] == cs.RDKIT
     assert (
-        cs.compare(IMPOSSIBLE_VALENCE, "CCC")["inchi_software"] == cs.OPENBABEL
+        cs.compare(IMPOSSIBLE_VALENCE, "CCC")["inchi_software"]
+        == cs.OPENBABEL
     )
 
 
@@ -129,8 +140,12 @@ def test_openbabel_emitted_a_stereo_layer_of_pure_unknowns_and_rdkit_does_not():
     assert "E/Z stereo" not in result["differences"]
     assert "hydrogen attachment" in result["differences"]
 
-    ob_layers = cs.inchi_layers(cs._inchi_openbabel(cs.parse_smiles(inferred)))
-    assert "?" in ob_layers.get("b", ""), "OpenBabel's /b layer is all unknowns"
+    ob_layers = cs.inchi_layers(
+        cs._inchi_openbabel(cs.parse_smiles(inferred))
+    )
+    assert "?" in ob_layers.get(
+        "b", ""
+    ), "OpenBabel's /b layer is all unknowns"
 
 
 # --- the layer parser, which everything above depends on ---

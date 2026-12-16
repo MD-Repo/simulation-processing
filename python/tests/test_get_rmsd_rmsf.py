@@ -27,7 +27,9 @@ import sys
 
 import pytest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(
+    0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+)
 
 import get_rmsd_rmsf as g  # noqa: E402
 
@@ -165,7 +167,11 @@ def test_calcium_ions_are_not_alpha_carbons(tmp_path):
     pdb = tmp_path / "minimal.pdb"
     records = []
     for resid in (1, 2, 3):
-        records += [("N", "ALA", resid, "N"), ("CA", "ALA", resid, "C"), ("C", "ALA", resid, "C")]
+        records += [
+            ("N", "ALA", resid, "N"),
+            ("CA", "ALA", resid, "C"),
+            ("C", "ALA", resid, "C"),
+        ]
     records += [("CA", "CA", 4, "Ca"), ("CA", "CA", 5, "Ca")]
     pdb.write_text(_pdb(records))
 
@@ -182,7 +188,11 @@ def test_nucleic_acids_are_measured_on_phosphorus(tmp_path):
     pdb = tmp_path / "minimal.pdb"
     records = []
     for resid, res in enumerate(("DC", "DG", "DC"), start=1):
-        records += [("P", res, resid, "P"), ("C4'", res, resid, "C"), ("O3'", res, resid, "O")]
+        records += [
+            ("P", res, resid, "P"),
+            ("C4'", res, resid, "C"),
+            ("O3'", res, resid, "O"),
+        ]
     records += [("NA", "NA", 9, "Na")]
     pdb.write_text(_pdb(records))
     atoms = g.analysis_atoms(mda.Universe(str(pdb)))

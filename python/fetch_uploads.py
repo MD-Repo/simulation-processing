@@ -475,7 +475,9 @@ def landing_name(irods_ticket: str) -> str:
 
 
 # --------------------------------------------------
-def prepare_ticket(ticket: Ticket, args: Args, ticket_num: int) -> List[PartRef]:
+def prepare_ticket(
+    ticket: Ticket, args: Args, ticket_num: int
+) -> List[PartRef]:
     """Set up a ticket's directory and split it into parts to be claimed
 
     Nothing here touches iRODS, so it stays on the main thread: the workers
@@ -515,7 +517,11 @@ def prepare_ticket(ticket: Ticket, args: Args, ticket_num: int) -> List[PartRef]
                 f" Token     : {ticket.token}",
                 f" Directory : {ticket_dir}",
                 f" Num parts : {len(selected)}"
-                + (f" of {len(irods_tickets)} (--only-landing)" if wanted else ""),
+                + (
+                    f" of {len(irods_tickets)} (--only-landing)"
+                    if wanted
+                    else ""
+                ),
             ]
         )
     )
@@ -600,7 +606,9 @@ def process_batch(
 
     result = fetch_parts(parts, args)
 
-    return PartResult(output=output + result.output, bytes_fetched=result.bytes_fetched)
+    return PartResult(
+        output=output + result.output, bytes_fetched=result.bytes_fetched
+    )
 
 
 # --------------------------------------------------
@@ -655,7 +663,9 @@ def fetch_parts(parts: List[Part], args: Args) -> PartResult:
             output.extend(result.output)
         fetched += sum(obj.size for obj in part.objects)
 
-    output.append(f"    batch done in {humanize.precisedelta(datetime.now() - start)}")
+    output.append(
+        f"    batch done in {humanize.precisedelta(datetime.now() - start)}"
+    )
 
     return PartResult(output=output, bytes_fetched=fetched)
 
@@ -686,7 +696,9 @@ def resolve_part(session: iRODSSession, ref: PartRef, args: Args):
         pass
 
     if coll is None:
-        return None, [f"{label}Unable to get landing directory '{landing_dir}'"]
+        return None, [
+            f"{label}Unable to get landing directory '{landing_dir}'"
+        ]
 
     dest_dir = os.path.join(ref.ticket_dir, coll.name)
     if not os.path.isdir(dest_dir):
@@ -695,7 +707,10 @@ def resolve_part(session: iRODSSession, ref: PartRef, args: Args):
     output = []
     hash_by_filename = fetch_manifest(session, landing_dir, dest_dir, output)
     if hash_by_filename is None:
-        return None, [label.rstrip() + f" no manifest for '{landing_dir}'"] + output
+        return (
+            None,
+            [label.rstrip() + f" no manifest for '{landing_dir}'"] + output,
+        )
 
     data_objects = coll.data_objects
     if not data_objects:
@@ -730,7 +745,9 @@ def resolve_part(session: iRODSSession, ref: PartRef, args: Args):
                 continue
 
         objects.append(
-            RemoteObject(path=obj.path, name=filename, size=obj.size, md5=irods_md5)
+            RemoteObject(
+                path=obj.path, name=filename, size=obj.size, md5=irods_md5
+            )
         )
 
     output.insert(
@@ -805,7 +822,9 @@ def fetch_manifest(
             cmd = f"gocmd get {irods_completed} {local_completed}"
             rv, out = getstatusoutput(cmd)
             if rv != 0:
-                output.append(f"    Retry {retry}: error running {cmd}: {out}")
+                output.append(
+                    f"    Retry {retry}: error running {cmd}: {out}"
+                )
                 continue
 
         try:
@@ -813,10 +832,14 @@ def fetch_manifest(
                 completed = json.load(fh)
             break
         except (json.JSONDecodeError, OSError) as e:
-            output.append(f"    Retry {retry}: bad {SUBMISSION_COMPLETE}: {e}")
+            output.append(
+                f"    Retry {retry}: bad {SUBMISSION_COMPLETE}: {e}"
+            )
 
     if completed is None:
-        output.append(f"    Unable to fetch {SUBMISSION_COMPLETE}, skipping part")
+        output.append(
+            f"    Unable to fetch {SUBMISSION_COMPLETE}, skipping part"
+        )
         return None
 
     # NB: despite its name, "irods_path" holds just the basename
@@ -870,7 +893,9 @@ def fetch_part(part: Part) -> PartResult:
             f"after 2 attempts: {', '.join(obj.name for obj in todo)}"
         )
 
-    output.append(f"    done in {humanize.precisedelta(datetime.now() - start)}")
+    output.append(
+        f"    done in {humanize.precisedelta(datetime.now() - start)}"
+    )
 
     return PartResult(
         output=output, bytes_fetched=sum(obj.size for obj in part.objects)

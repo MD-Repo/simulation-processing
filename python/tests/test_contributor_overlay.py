@@ -36,7 +36,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import bulk_process_local as B  # noqa: E402
 
-
 BUNDLE = """\
 pdb_id = "3d6q"
 lead_contributor_orcid = "0000-0000-0000-0000"
@@ -69,8 +68,7 @@ class FakeArgs:
         self.toml_fix_dir = toml_fix_dir
 
 
-def build(tmp_path, bundle_text=BUNDLE, delivery_text=DELIVERY,
-          name="3d6q"):
+def build(tmp_path, bundle_text=BUNDLE, delivery_text=DELIVERY, name="3d6q"):
     """Returns (local_dir, args). Writes both sides to disk."""
 
     local_dir = tmp_path / "work" / name
@@ -115,8 +113,9 @@ def test_does_not_rename_the_solvent(tmp_path):
     B.overlay_contributor_metadata(local_dir, "3d6q", args)
 
     meta_path = os.path.join(local_dir, B.METADATA_NAME)
-    assert solute_names(meta_path) == ["K+"], \
-        "the solute was renamed from the delivery"
+    assert solute_names(meta_path) == [
+        "K+"
+    ], "the solute was renamed from the delivery"
 
 
 def test_a_blank_delivery_name_never_overwrites(tmp_path):
@@ -130,18 +129,21 @@ def test_a_blank_delivery_name_never_overwrites(tmp_path):
     meta_path = os.path.join(local_dir, B.METADATA_NAME)
     assert ligand_names(meta_path) == ["WRONG NAME"]
     assert changed == []
-    assert not os.path.exists(meta_path + ".orig"), \
-        "nothing changed, so nothing should have been backed up"
+    assert not os.path.exists(
+        meta_path + ".orig"
+    ), "nothing changed, so nothing should have been backed up"
 
 
 def test_no_toml_fix_dir_is_a_no_op(tmp_path):
     local_dir, _ = build(tmp_path)
     changed, skipped = B.overlay_contributor_metadata(
-        local_dir, "3d6q", FakeArgs(None))
+        local_dir, "3d6q", FakeArgs(None)
+    )
 
     assert (changed, skipped) == ([], [])
-    assert ligand_names(os.path.join(local_dir, B.METADATA_NAME)) == \
-        ["WRONG NAME"]
+    assert ligand_names(os.path.join(local_dir, B.METADATA_NAME)) == [
+        "WRONG NAME"
+    ]
 
 
 def test_missing_from_the_delivery_is_reported_not_silent(tmp_path):
@@ -162,8 +164,9 @@ def test_ligand_count_mismatch_refuses(tmp_path):
 
     assert changed == []
     assert skipped and "ligand count" in skipped[0]
-    assert ligand_names(os.path.join(local_dir, B.METADATA_NAME)) == \
-        ["WRONG NAME"]
+    assert ligand_names(os.path.join(local_dir, B.METADATA_NAME)) == [
+        "WRONG NAME"
+    ]
 
 
 def test_reads_through_the_exporter_quoting_bug(tmp_path):
@@ -172,30 +175,32 @@ def test_reads_through_the_exporter_quoting_bug(tmp_path):
     rewritten."""
 
     delivery = DELIVERY.replace(
-        'name = "RIGHT NAME"', 'name = "3\'-3"-DICHLOROPHENOL"')
+        'name = "RIGHT NAME"', 'name = "3\'-3"-DICHLOROPHENOL"'
+    )
     local_dir, args = build(tmp_path, delivery_text=delivery)
-    before = (Path(str(args.toml_fix_dir)) / "3d6q" /
-              B.METADATA_NAME).read_text()
+    before = (
+        Path(str(args.toml_fix_dir)) / "3d6q" / B.METADATA_NAME
+    ).read_text()
 
     changed, skipped = B.overlay_contributor_metadata(local_dir, "3d6q", args)
 
     meta_path = os.path.join(local_dir, B.METADATA_NAME)
-    assert ligand_names(meta_path) == ['3\'-3"-DICHLOROPHENOL']
+    assert ligand_names(meta_path) == ["3'-3\"-DICHLOROPHENOL"]
     assert changed and skipped == []
 
-    after = (Path(str(args.toml_fix_dir)) / "3d6q" /
-             B.METADATA_NAME).read_text()
+    after = (
+        Path(str(args.toml_fix_dir)) / "3d6q" / B.METADATA_NAME
+    ).read_text()
     assert after == before, "the delivery was modified; it is read-only"
 
 
 def test_a_quote_in_the_name_is_escaped_so_the_file_still_parses(tmp_path):
-    delivery = DELIVERY.replace(
-        'name = "RIGHT NAME"', 'name = "A\\"B"')
+    delivery = DELIVERY.replace('name = "RIGHT NAME"', 'name = "A\\"B"')
     local_dir, args = build(tmp_path, delivery_text=delivery)
     B.overlay_contributor_metadata(local_dir, "3d6q", args)
 
     meta_path = os.path.join(local_dir, B.METADATA_NAME)
-    toml.loads(Path(meta_path).read_text())   # must not raise
+    toml.loads(Path(meta_path).read_text())  # must not raise
     assert ligand_names(meta_path) == ['A"B']
 
 
@@ -230,9 +235,10 @@ def test_keeps_provenance_comments_and_key_order(tmp_path):
     changed when one key did."""
 
     bundle = BUNDLE.replace(
-        "[[ligands]]\nname = \"WRONG NAME\"",
+        '[[ligands]]\nname = "WRONG NAME"',
         "[[ligands]]\n# smiles added by fix_ligand_smiles.py on 2026-09-01\n"
-        "name = \"WRONG NAME\"")
+        'name = "WRONG NAME"',
+    )
     local_dir, args = build(tmp_path, bundle_text=bundle)
     B.overlay_contributor_metadata(local_dir, "3d6q", args)
 
@@ -242,8 +248,7 @@ def test_keeps_provenance_comments_and_key_order(tmp_path):
 
 
 def test_adds_a_name_when_the_bundle_has_none(tmp_path):
-    bundle = BUNDLE.replace('[[ligands]]\nname = "WRONG NAME"',
-                            "[[ligands]]")
+    bundle = BUNDLE.replace('[[ligands]]\nname = "WRONG NAME"', "[[ligands]]")
     local_dir, args = build(tmp_path, bundle_text=bundle)
     changed, skipped = B.overlay_contributor_metadata(local_dir, "3d6q", args)
 
@@ -257,22 +262,27 @@ def test_an_unparseable_bundle_is_left_alone(tmp_path):
     """repair_metadata_quotes() has already run, so this is a shape it could
     not help. Leave it for mdr-process to refuse on its own terms."""
 
-    bundle = BUNDLE + '\nbroken = [unquoted\n'
+    bundle = BUNDLE + "\nbroken = [unquoted\n"
     local_dir, args = build(tmp_path, bundle_text=bundle)
     changed, skipped = B.overlay_contributor_metadata(local_dir, "3d6q", args)
 
     assert changed == []
     assert skipped and "will not parse" in skipped[0]
-    assert Path(os.path.join(local_dir, B.METADATA_NAME)).read_text() == bundle
+    assert (
+        Path(os.path.join(local_dir, B.METADATA_NAME)).read_text() == bundle
+    )
 
 
 # --------------------------------------------------
-@pytest.mark.parametrize("value,expected", [
-    ("plain", '"plain"'),
-    ('has "quote"', '"has \\"quote\\""'),
-    ("back\\slash", '"back\\\\slash"'),
-    ("3'-prime", '"3\'-prime"'),
-])
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        ("plain", '"plain"'),
+        ('has "quote"', '"has \\"quote\\""'),
+        ("back\\slash", '"back\\\\slash"'),
+        ("3'-prime", '"3\'-prime"'),
+    ],
+)
 def test_toml_basic_quoting(value, expected):
     assert B.toml_basic(value) == expected
     assert toml.loads("name = " + B.toml_basic(value))["name"] == value
@@ -303,7 +313,9 @@ def test_escape_stray_quotes_makes_it_parse_and_keeps_the_name():
     """The repair is lossless: the recovered name is character-for-character
     what was intended. This is 6szp's actual ligand name."""
 
-    want = '(1~{S})-~{N}\'-(4-azanylbutyl)-~{N}"-(2-methoxyethyl)methanetriamine'
+    want = (
+        "(1~{S})-~{N}'-(4-azanylbutyl)-~{N}\"-(2-methoxyethyl)methanetriamine"
+    )
     text = f'name = "{want}"\n'
     with pytest.raises(Exception):
         toml.loads(text)
@@ -344,6 +356,8 @@ def test_repair_metadata_quotes_repairs_and_backs_up(tmp_path):
 
     escaped = B.repair_metadata_quotes(str(tmp_path))
     assert escaped == 1
-    assert toml.loads(path.read_text())["ligands"][0]["name"] == \
-        '3\'-3"-DICHLORO'
+    assert (
+        toml.loads(path.read_text())["ligands"][0]["name"]
+        == "3'-3\"-DICHLORO"
+    )
     assert (tmp_path / (B.METADATA_NAME + ".orig")).read_text() == broken

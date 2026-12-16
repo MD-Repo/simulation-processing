@@ -26,12 +26,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import renew_public_tickets as rpt  # noqa: E402
 import shared_tickets as st  # noqa: E402
-from irods.exception import CAT_TICKET_INVALID, SYS_SOCK_READ_TIMEDOUT  # noqa: E402
+from irods.exception import (
+    CAT_TICKET_INVALID,
+    SYS_SOCK_READ_TIMEDOUT,
+)  # noqa: E402
 
 UTC = datetime.timezone.utc
 NOW = datetime.datetime(2026, 11, 23, 17, 0, 0, tzinfo=UTC)
 DAY = datetime.timedelta(days=1)
-SCRIPT = str(Path(__file__).resolve().parent.parent / "renew_public_tickets.py")
+SCRIPT = str(
+    Path(__file__).resolve().parent.parent / "renew_public_tickets.py"
+)
 
 
 # --------------------------------------------------
@@ -84,11 +89,20 @@ class Catalog:
         self.Ticket = FakeTicket
 
     def add(self, string, expire=None):
-        self.tickets[string] = {"permission": "read", "path": "x", "expire": expire, "uses": "0"}
+        self.tickets[string] = {
+            "permission": "read",
+            "path": "x",
+            "expire": expire,
+            "uses": "0",
+        }
 
     def expiry(self, string) -> Optional[datetime.datetime]:
         value = self.tickets[string]["expire"]
-        return None if value is None else datetime.datetime.fromtimestamp(int(value), UTC)
+        return (
+            None
+            if value is None
+            else datetime.datetime.fromtimestamp(int(value), UTC)
+        )
 
 
 # --------------------------------------------------
@@ -106,7 +120,11 @@ class FakeCursor:
 
     @staticmethod
     def released(r):
-        return r["is_public"] and not r["is_embargoed"] and not r["is_placeholder"]
+        return (
+            r["is_public"]
+            and not r["is_embargoed"]
+            and not r["is_placeholder"]
+        )
 
     def execute(self, sql, params):
         self.statements.append(sql)
@@ -114,13 +132,22 @@ class FakeCursor:
         if "irods_ticket = %s," in sql:  # step 2: store the new ticket
             new, new_end, sim_id, old, old_end = params
             r = self.rows.get(sim_id)
-            if r and self.released(r) and r["irods_ticket"] == old and r["irods_ticket_expires_at"] == old_end:
+            if (
+                r
+                and self.released(r)
+                and r["irods_ticket"] == old
+                and r["irods_ticket_expires_at"] == old_end
+            ):
                 r["irods_ticket"], r["irods_ticket_expires_at"] = new, new_end
                 self.rowcount = 1
         else:  # step 1: record the old ticket's expiry
             grace_end, sim_id, old = params
             r = self.rows.get(sim_id)
-            if r and r["irods_ticket"] == old and r["irods_ticket_expires_at"] is None:
+            if (
+                r
+                and r["irods_ticket"] == old
+                and r["irods_ticket_expires_at"] is None
+            ):
                 r["irods_ticket_expires_at"] = grace_end
                 self.rowcount = 1
 
@@ -128,7 +155,12 @@ class FakeCursor:
 def sim(sim_id, ticket=None, expires_at=None, **flags):
     base = {"is_public": True, "is_embargoed": False, "is_placeholder": False}
     base.update(flags)
-    return {"id": sim_id, "irods_ticket": ticket, "irods_ticket_expires_at": expires_at, **base}
+    return {
+        "id": sim_id,
+        "irods_ticket": ticket,
+        "irods_ticket_expires_at": expires_at,
+        **base,
+    }
 
 
 def args(**over):
@@ -157,7 +189,9 @@ def catalog(monkeypatch):
 
 def run(catalog, row, **over):
     cur = FakeCursor([row])
-    due = rpt.Due(row["id"], row["irods_ticket"], row["irods_ticket_expires_at"])
+    due = rpt.Due(
+        row["id"], row["irods_ticket"], row["irods_ticket_expires_at"]
+    )
     outcome = rpt.renew(None, cur, due, args(**over), NOW)
     return outcome, cur.rows[row["id"]]
 
@@ -166,8 +200,21 @@ def run(catalog, row, **over):
 # shared_tickets: pure helpers
 # ==================================================
 def test_defaults_are_safe_together():
-    assert rpt.check_days(st.LIFETIME_DAYS, st.RENEW_WITHIN_DAYS, st.OLD_TICKET_GRACE_DAYS, st.TOKEN_DAYS) is None
-    assert (st.LIFETIME_DAYS, st.RENEW_WITHIN_DAYS, st.OLD_TICKET_GRACE_DAYS, st.TOKEN_DAYS) == (30, 16, 11, 10)
+    assert (
+        rpt.check_days(
+            st.LIFETIME_DAYS,
+            st.RENEW_WITHIN_DAYS,
+            st.OLD_TICKET_GRACE_DAYS,
+            st.TOKEN_DAYS,
+        )
+        is None
+    )
+    assert (
+        st.LIFETIME_DAYS,
+        st.RENEW_WITHIN_DAYS,
+        st.OLD_TICKET_GRACE_DAYS,
+        st.TOKEN_DAYS,
+    ) == (30, 16, 11, 10)
 
 
 def test_expire_value_is_epoch_seconds():
@@ -191,8 +238,14 @@ def test_expire_value_matches_irods_client_parsing():
 
 
 def test_sim_path():
-    assert st.sim_path("prod", 5532) == "/iplant/home/shared/mdrepo/prod/release/MDR00005532"
-    assert st.sim_path("staging", 107428) == "/iplant/home/shared/mdrepo/staging/release/MDR00107428"
+    assert (
+        st.sim_path("prod", 5532)
+        == "/iplant/home/shared/mdrepo/prod/release/MDR00005532"
+    )
+    assert (
+        st.sim_path("staging", 107428)
+        == "/iplant/home/shared/mdrepo/staging/release/MDR00107428"
+    )
 
 
 def test_label_hides_most_of_the_string():
@@ -250,11 +303,29 @@ def test_set_expiry_on_missing_ticket_raises_ticket_invalid(catalog):
 @pytest.mark.parametrize(
     "lifetime,renew,grace,token,fragment",
     [
-        (30, 10, 11, 10, "--renew-within-days '10' must be more than --token-days '10'"),
+        (
+            30,
+            10,
+            11,
+            10,
+            "--renew-within-days '10' must be more than --token-days '10'",
+        ),
         (30, 9, 11, 10, "--renew-within-days '9'"),
-        (16, 16, 11, 10, "--lifetime-days '16' must be more than --renew-within-days '16'"),
+        (
+            16,
+            16,
+            11,
+            10,
+            "--lifetime-days '16' must be more than --renew-within-days '16'",
+        ),
         (12, 16, 11, 10, "--lifetime-days '12'"),
-        (30, 16, 9, 10, "--old-grace-days '9' must be at least --token-days '10'"),
+        (
+            30,
+            16,
+            9,
+            10,
+            "--old-grace-days '9' must be at least --token-days '10'",
+        ),
         (30, 16, 11, 0, "--token-days '0' must be positive"),
     ],
 )
@@ -262,7 +333,10 @@ def test_check_days_refuses_unsafe(lifetime, renew, grace, token, fragment):
     assert fragment in rpt.check_days(lifetime, renew, grace, token)
 
 
-@pytest.mark.parametrize("lifetime,renew,grace,token", [(30, 16, 11, 10), (17, 16, 10, 10), (60, 30, 20, 14)])
+@pytest.mark.parametrize(
+    "lifetime,renew,grace,token",
+    [(30, 16, 11, 10), (17, 16, 10, 10), (60, 30, 20, 14)],
+)
 def test_check_days_accepts_safe(lifetime, renew, grace, token):
     assert rpt.check_days(lifetime, renew, grace, token) is None
 
@@ -280,14 +354,18 @@ def test_old_permanent_ticket_gets_grace_and_is_replaced(catalog):
     assert row["irods_ticket"] != "oldpermanent123"
     assert row["irods_ticket_expires_at"] == NOW + 30 * DAY
     assert catalog.expiry(row["irods_ticket"]) == NOW + 30 * DAY
-    assert catalog.tickets[row["irods_ticket"]]["path"].endswith("/prod/release/MDR00005532")
+    assert catalog.tickets[row["irods_ticket"]]["path"].endswith(
+        "/prod/release/MDR00005532"
+    )
 
 
 def test_old_ticket_outlives_any_token_holding_it(catalog):
     # A token made just before the run holds the old string for 10 days.
     catalog.add("oldpermanent123")
     run(catalog, sim(1, "oldpermanent123"))
-    assert catalog.expiry("oldpermanent123") - NOW > datetime.timedelta(days=10)
+    assert catalog.expiry("oldpermanent123") - NOW > datetime.timedelta(
+        days=10
+    )
 
 
 def test_old_ticket_grace_recorded_even_if_new_ticket_fails(catalog):
@@ -309,7 +387,9 @@ def test_rerun_after_partial_failure_finishes_the_job(catalog):
     _, row = run(catalog, sim(1, "oldpermanent123"))
     catalog.fail = set()
     # next night: the row now has an expiry within 16 days, so it is due
-    outcome, row2 = run(catalog, sim(1, row["irods_ticket"], row["irods_ticket_expires_at"]))
+    outcome, row2 = run(
+        catalog, sim(1, row["irods_ticket"], row["irods_ticket_expires_at"])
+    )
     assert outcome.ok
     assert row2["irods_ticket"] != "oldpermanent123"
     assert row2["irods_ticket_expires_at"] == NOW + 30 * DAY
@@ -346,7 +426,12 @@ def test_old_ticket_missing_in_irods_is_replaced(catalog):
 
 def test_custom_grace_and_lifetime(catalog):
     catalog.add("oldpermanent123")
-    _, row = run(catalog, sim(1, "oldpermanent123"), old_grace_days=14, lifetime_days=45)
+    _, row = run(
+        catalog,
+        sim(1, "oldpermanent123"),
+        old_grace_days=14,
+        lifetime_days=45,
+    )
     assert catalog.expiry("oldpermanent123") == NOW + 14 * DAY
     assert row["irods_ticket_expires_at"] == NOW + 45 * DAY
 
@@ -406,7 +491,10 @@ class RacingCursor(FakeCursor):
 @pytest.mark.parametrize(
     "change",
     [
-        lambda r: r.update(irods_ticket="appminted123456", irods_ticket_expires_at=NOW + 30 * DAY),
+        lambda r: r.update(
+            irods_ticket="appminted123456",
+            irods_ticket_expires_at=NOW + 30 * DAY,
+        ),
         lambda r: r.update(is_embargoed=True),
         lambda r: r.update(is_public=False),
         lambda r: r.update(is_placeholder=True),
@@ -419,8 +507,12 @@ def test_row_changed_meanwhile_new_ticket_deleted(catalog, change):
     catalog.add("expiring1234567", st.expire_value(end))
     cur = RacingCursor([sim(1, "expiring1234567", end)], change)
     before = dict(cur.rows[1])
-    outcome = rpt.renew(None, cur, rpt.Due(1, "expiring1234567", end), args(), NOW)
-    assert outcome == rpt.Outcome(True, "row changed meanwhile; left as it is")
+    outcome = rpt.renew(
+        None, cur, rpt.Due(1, "expiring1234567", end), args(), NOW
+    )
+    assert outcome == rpt.Outcome(
+        True, "row changed meanwhile; left as it is"
+    )
     # our new ticket is gone from iRODS; only the old one is left
     assert list(catalog.tickets) == ["expiring1234567"]
     # and the row is as the other writer left it, never our new string
@@ -437,7 +529,9 @@ def test_row_changed_and_delete_fails_is_a_failure(catalog):
         catalog.fail = {"delete"}
 
     cur = RacingCursor([sim(1, "expiring1234567", end)], change)
-    outcome = rpt.renew(None, cur, rpt.Due(1, "expiring1234567", end), args(), NOW)
+    outcome = rpt.renew(
+        None, cur, rpt.Due(1, "expiring1234567", end), args(), NOW
+    )
     assert not outcome.ok
     assert "could not be deleted" in outcome.message
     # the message names the leftover ticket by its first four characters only
@@ -451,13 +545,27 @@ def test_row_changed_and_delete_fails_is_a_failure(catalog):
 # describe(): log labels never show a whole string
 # ==================================================
 def test_describe_labels():
-    assert rpt.describe(rpt.Due(5532, None, None)) == "MDR00005532 (no ticket)"
-    assert rpt.describe(rpt.Due(5532, "abcdefghijklmno", None)) == "MDR00005532 (old permanent ticket abcd…)"
     assert (
-        rpt.describe(rpt.Due(5532, "abcdefghijklmno", datetime.datetime(2026, 12, 9, 17, 0, tzinfo=UTC)))
+        rpt.describe(rpt.Due(5532, None, None)) == "MDR00005532 (no ticket)"
+    )
+    assert (
+        rpt.describe(rpt.Due(5532, "abcdefghijklmno", None))
+        == "MDR00005532 (old permanent ticket abcd…)"
+    )
+    assert (
+        rpt.describe(
+            rpt.Due(
+                5532,
+                "abcdefghijklmno",
+                datetime.datetime(2026, 12, 9, 17, 0, tzinfo=UTC),
+            )
+        )
         == "MDR00005532 (ticket abcd… expires 2026-12-09 17:00Z)"
     )
-    for due in (rpt.Due(1, "abcdefghijklmno", None), rpt.Due(1, "abcdefghijklmno", NOW)):
+    for due in (
+        rpt.Due(1, "abcdefghijklmno", None),
+        rpt.Due(1, "abcdefghijklmno", NOW),
+    ):
         assert "abcdefghijklmno" not in rpt.describe(due)
 
 
@@ -468,15 +576,43 @@ def test_cli_defaults(tmp_path):
     env = tmp_path / "irods.json"
     env.write_text("{}")
     a = rpt.get_args(["--irods-env", str(env)])
-    assert (a.server, a.dry_run, a.limit, a.sim_ids) == ("prod", False, 10_000, [])
-    assert (a.lifetime_days, a.renew_within_days, a.old_grace_days, a.token_days) == (30, 16, 11, 10)
+    assert (a.server, a.dry_run, a.limit, a.sim_ids) == (
+        "prod",
+        False,
+        10_000,
+        [],
+    )
+    assert (
+        a.lifetime_days,
+        a.renew_within_days,
+        a.old_grace_days,
+        a.token_days,
+    ) == (30, 16, 11, 10)
 
 
 def test_cli_options(tmp_path):
     env = tmp_path / "irods.json"
     env.write_text("{}")
-    a = rpt.get_args(["--irods-env", str(env), "-S", "staging", "-n", "-l", "25", "-s", "5", "6"])
-    assert (a.server, a.dry_run, a.limit, a.sim_ids) == ("staging", True, 25, [5, 6])
+    a = rpt.get_args(
+        [
+            "--irods-env",
+            str(env),
+            "-S",
+            "staging",
+            "-n",
+            "-l",
+            "25",
+            "-s",
+            "5",
+            "6",
+        ]
+    )
+    assert (a.server, a.dry_run, a.limit, a.sim_ids) == (
+        "staging",
+        True,
+        25,
+        [5, 6],
+    )
 
 
 @pytest.mark.parametrize(
@@ -501,13 +637,17 @@ def test_cli_refuses(tmp_path, capsys, argv, fragment):
 def test_cli_refuses_missing_irods_env(capsys):
     with pytest.raises(SystemExit):
         rpt.get_args(["--irods-env", "/no/such/file.json"])
-    assert "Invalid --irods-env '/no/such/file.json'" in capsys.readouterr().err
+    assert (
+        "Invalid --irods-env '/no/such/file.json'" in capsys.readouterr().err
+    )
 
 
 def test_cli_help_runs():
     import subprocess
 
-    out = subprocess.run([sys.executable, SCRIPT, "--help"], capture_output=True, text=True)
+    out = subprocess.run(
+        [sys.executable, SCRIPT, "--help"], capture_output=True, text=True
+    )
     assert out.returncode == 0
     assert "--renew-within-days" in out.stdout
 
@@ -519,7 +659,9 @@ def test_cli_help_runs():
 def pg():
     dsn = os.environ.get("TICKET_TEST_DSN")
     if not dsn:
-        pytest.skip("no TICKET_TEST_DSN; the SQL tests need a throwaway Postgres")
+        pytest.skip(
+            "no TICKET_TEST_DSN; the SQL tests need a throwaway Postgres"
+        )
     psycopg2 = pytest.importorskip("psycopg2")
     conn = psycopg2.connect(dsn)
     conn.autocommit = True
@@ -527,8 +669,7 @@ def pg():
     cur.execute("create schema if not exists renew_ticket_test")
     cur.execute("set search_path to renew_ticket_test")
     cur.execute("drop table if exists md_simulation")
-    cur.execute(
-        """
+    cur.execute("""
         create table md_simulation (
             id integer primary key,
             is_public boolean not null,
@@ -537,8 +678,7 @@ def pg():
             irods_ticket varchar(255) unique,
             irods_ticket_expires_at timestamptz
         )
-        """
-    )
+        """)
     yield cur
     cur.execute("drop schema renew_ticket_test cascade")
     conn.close()
@@ -554,23 +694,30 @@ def insert(cur, *rows):
 
 
 def fetch(cur, sim_id):
-    cur.execute("select irods_ticket, irods_ticket_expires_at from md_simulation where id = %s", (sim_id,))
+    cur.execute(
+        "select irods_ticket, irods_ticket_expires_at from md_simulation where id = %s",
+        (sim_id,),
+    )
     return cur.fetchone()
 
 
 def test_sql_finds_due_in_order(pg):
     insert(
         pg,
-        sim(1, "permanent000001"),                         # old permanent
-        sim(2, "fresh0000000002", NOW + 25 * DAY),          # not due
-        sim(3, "soon00000000003", NOW + 10 * DAY),          # due
-        sim(4, "expired00000004", NOW - DAY),               # due first
-        sim(5),                                             # no ticket
-        sim(6, "hidden000000006", is_embargoed=True),       # hidden
-        sim(7, "unapproved00007", is_public=False),         # hidden
-        sim(8, "placeholder0008", is_placeholder=True),     # hidden
-        sim(9, "edge00000000009", NOW + 16 * DAY),          # exactly on the line: due
-        sim(10, "edge00000000010", NOW + 16 * DAY + datetime.timedelta(seconds=1)),  # not due
+        sim(1, "permanent000001"),  # old permanent
+        sim(2, "fresh0000000002", NOW + 25 * DAY),  # not due
+        sim(3, "soon00000000003", NOW + 10 * DAY),  # due
+        sim(4, "expired00000004", NOW - DAY),  # due first
+        sim(5),  # no ticket
+        sim(6, "hidden000000006", is_embargoed=True),  # hidden
+        sim(7, "unapproved00007", is_public=False),  # hidden
+        sim(8, "placeholder0008", is_placeholder=True),  # hidden
+        sim(9, "edge00000000009", NOW + 16 * DAY),  # exactly on the line: due
+        sim(
+            10,
+            "edge00000000010",
+            NOW + 16 * DAY + datetime.timedelta(seconds=1),
+        ),  # not due
     )
     renew_before = NOW + 16 * DAY
     due = rpt.find_due(pg, renew_before, 100, [])
@@ -580,14 +727,24 @@ def test_sql_finds_due_in_order(pg):
 
 
 def test_sql_limit_takes_most_urgent(pg):
-    insert(pg, sim(1, "permanent000001"), sim(2, "soon00000000002", NOW + DAY), sim(3))
+    insert(
+        pg,
+        sim(1, "permanent000001"),
+        sim(2, "soon00000000002", NOW + DAY),
+        sim(3),
+    )
     due = rpt.find_due(pg, NOW + 16 * DAY, 1, [])
     assert [d.id for d in due] == [2]
     assert rpt.count_due(pg, NOW + 16 * DAY, []) == 3
 
 
 def test_sql_sim_ids_narrow(pg):
-    insert(pg, sim(1, "permanent000001"), sim(2, "permanent000002"), sim(3, "hidden000000003", is_embargoed=True))
+    insert(
+        pg,
+        sim(1, "permanent000001"),
+        sim(2, "permanent000002"),
+        sim(3, "hidden000000003", is_embargoed=True),
+    )
     assert [d.id for d in rpt.find_due(pg, NOW + 16 * DAY, 10, [2, 3])] == [2]
     assert rpt.count_due(pg, NOW + 16 * DAY, [2, 3]) == 1
 
@@ -596,7 +753,9 @@ def test_sql_renew_old_permanent(pg, catalog):
     insert(pg, sim(1, "permanent000001"))
     catalog.add("permanent000001")
     (due,) = rpt.find_due(pg, NOW + 16 * DAY, 10, [])
-    assert rpt.renew(None, pg, due, args(), NOW) == rpt.Outcome(True, "renewed")
+    assert rpt.renew(None, pg, due, args(), NOW) == rpt.Outcome(
+        True, "renewed"
+    )
     string, end = fetch(pg, 1)
     assert string != "permanent000001"
     assert end == NOW + 30 * DAY
@@ -622,7 +781,9 @@ def test_sql_row_changed_meanwhile(pg, catalog):
         (NOW + 30 * DAY,),
     )
     outcome = rpt.renew(None, pg, due, args(), NOW)
-    assert outcome == rpt.Outcome(True, "row changed meanwhile; left as it is")
+    assert outcome == rpt.Outcome(
+        True, "row changed meanwhile; left as it is"
+    )
     assert fetch(pg, 1) == ("appminted000001", NOW + 30 * DAY)
     assert catalog.tickets == {}
 
@@ -631,7 +792,10 @@ def test_sql_hidden_meanwhile(pg, catalog):
     insert(pg, sim(1, "soon00000000001", NOW + DAY))
     (due,) = rpt.find_due(pg, NOW + 16 * DAY, 10, [])
     pg.execute("update md_simulation set is_embargoed = true where id = 1")
-    assert rpt.renew(None, pg, due, args(), NOW).message == "row changed meanwhile; left as it is"
+    assert (
+        rpt.renew(None, pg, due, args(), NOW).message
+        == "row changed meanwhile; left as it is"
+    )
     assert fetch(pg, 1) == ("soon00000000001", NOW + DAY)
     assert catalog.tickets == {}
 

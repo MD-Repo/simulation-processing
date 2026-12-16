@@ -39,8 +39,10 @@ import ligand_check
 from ligand_check import BLOCK, FLAG, PASS
 
 GOLDEN = json.loads(
-    (pathlib.Path(__file__).parent / "inputs/ligands/declared_vs_inferred.json")
-    .read_text()
+    (
+        pathlib.Path(__file__).parent
+        / "inputs/ligands/declared_vs_inferred.json"
+    ).read_text()
 )["cases"]
 
 
@@ -177,18 +179,23 @@ def atom(serial, name, resname, resseq, x, y, z, element, record="ATOM  "):
 
 # Real bond lengths: C-Cl 1.75 A, C-Br 1.94 A, Se-C 1.95 A, C-H 1.09 A.
 # Each name-implied element sits in its own residue with its one carbon.
-ELEMENT_COLUMN_PDB = "\n".join([
-    atom(1, "CL6", "LIG", 1, 0.0, 0.0, 0.0, "C"),
-    atom(2, "BR1", "LIG", 2, 10.0, 0.0, 0.0, "B"),
-    atom(3, "SE2", "LIG", 3, 20.0, 0.0, 0.0, "S"),
-    atom(4, "C1", "LIG", 1, 1.75, 0.0, 0.0, "C"),
-    atom(5, "C2", "LIG", 2, 11.94, 0.0, 0.0, "C"),
-    atom(6, "C3", "LIG", 3, 21.95, 0.0, 0.0, "C"),
-    atom(7, "C4", "LIG", 3, 18.05, 0.0, 0.0, "C"),
-    atom(8, "CA", "ALA", 4, 30.0, 0.0, 0.0, "C"),
-    atom(9, "O", "HOH", 5, 40.0, 0.0, 0.0, "O", "HETATM"),
-    "END",
-]) + "\n"
+ELEMENT_COLUMN_PDB = (
+    "\n".join(
+        [
+            atom(1, "CL6", "LIG", 1, 0.0, 0.0, 0.0, "C"),
+            atom(2, "BR1", "LIG", 2, 10.0, 0.0, 0.0, "B"),
+            atom(3, "SE2", "LIG", 3, 20.0, 0.0, 0.0, "S"),
+            atom(4, "C1", "LIG", 1, 1.75, 0.0, 0.0, "C"),
+            atom(5, "C2", "LIG", 2, 11.94, 0.0, 0.0, "C"),
+            atom(6, "C3", "LIG", 3, 21.95, 0.0, 0.0, "C"),
+            atom(7, "C4", "LIG", 3, 18.05, 0.0, 0.0, "C"),
+            atom(8, "CA", "ALA", 4, 30.0, 0.0, 0.0, "C"),
+            atom(9, "O", "HOH", 5, 40.0, 0.0, 0.0, "O", "HETATM"),
+            "END",
+        ]
+    )
+    + "\n"
+)
 
 
 @pytest.fixture
@@ -203,7 +210,9 @@ def pdb_file(tmp_path):
     return write
 
 
-def test_element_column_disagreements_reads_atom_records_not_only_hetatm(pdb_file):
+def test_element_column_disagreements_reads_atom_records_not_only_hetatm(
+    pdb_file,
+):
     """The DDD contributor's structures put the ligand in ATOM records, and a
     HETATM-only scan examined nothing and pronounced every bundle good.
 
@@ -216,9 +225,9 @@ def test_element_column_disagreements_reads_atom_records_not_only_hetatm(pdb_fil
     bad = ligand_check.element_column_disagreements(str(path))
 
     assert sorted(bad) == ["BR1:B!=BR", "CL6:C!=CL", "SE2:S!=SE"]
-    assert not any(item.startswith("CA") for item in bad), (
-        "an alpha-carbon in a protein residue is not a ligand element error"
-    )
+    assert not any(
+        item.startswith("CA") for item in bad
+    ), "an alpha-carbon in a protein residue is not a ligand element error"
 
 
 def test_write_element_corrected_never_touches_the_source(pdb_file):
@@ -282,46 +291,58 @@ def test_a_real_bromine_is_corrected():
 def test_a_methyl_carbon_named_cl1_stays_carbon():
     """4gh6, 3l9m, 3mg7...: CL1 is a methyl, three H at 1.09 A."""
 
-    assert corrections(
-        atom(1, "CL1", "LIG", 1, 0.0, 0.0, 0.0, "C"),
-        atom(2, "C2", "LIG", 1, 1.53, 0.0, 0.0, "C"),
-        atom(3, "H1", "LIG", 1, -0.36, 1.03, 0.0, "H"),
-        atom(4, "H2", "LIG", 1, -0.36, -0.51, 0.89, "H"),
-        atom(5, "H3", "LIG", 1, -0.36, -0.51, -0.89, "H"),
-    ) == {}
+    assert (
+        corrections(
+            atom(1, "CL1", "LIG", 1, 0.0, 0.0, 0.0, "C"),
+            atom(2, "C2", "LIG", 1, 1.53, 0.0, 0.0, "C"),
+            atom(3, "H1", "LIG", 1, -0.36, 1.03, 0.0, "H"),
+            atom(4, "H2", "LIG", 1, -0.36, -0.51, 0.89, "H"),
+            atom(5, "H3", "LIG", 1, -0.36, -0.51, -0.89, "H"),
+        )
+        == {}
+    )
 
 
 def test_a_ring_carbon_named_cl_stays_carbon():
     """2pcp: phencyclidine's ring carbon CL, two C neighbours and two H."""
 
-    assert corrections(
-        atom(1, "CL", "LIG", 1, 0.0, 0.0, 0.0, "C"),
-        atom(2, "CK", "LIG", 1, 1.53, 0.0, 0.0, "C"),
-        atom(3, "CG", "LIG", 1, -0.5, 1.45, 0.0, "C"),
-        atom(4, "H24", "LIG", 1, -0.4, -0.5, 0.9, "H"),
-        atom(5, "H25", "LIG", 1, -0.4, -0.5, -0.9, "H"),
-    ) == {}
+    assert (
+        corrections(
+            atom(1, "CL", "LIG", 1, 0.0, 0.0, 0.0, "C"),
+            atom(2, "CK", "LIG", 1, 1.53, 0.0, 0.0, "C"),
+            atom(3, "CG", "LIG", 1, -0.5, 1.45, 0.0, "C"),
+            atom(4, "H24", "LIG", 1, -0.4, -0.5, 0.9, "H"),
+            atom(5, "H25", "LIG", 1, -0.4, -0.5, -0.9, "H"),
+        )
+        == {}
+    )
 
 
 def test_an_aromatic_carbon_named_cl_with_no_hydrogen_stays_carbon():
     """3gur: CL has no H but three heavy neighbours at ~1.4 A."""
 
-    assert corrections(
-        atom(1, "CL", "LIG", 1, 0.0, 0.0, 0.0, "C"),
-        atom(2, "CK", "LIG", 1, 1.40, 0.0, 0.0, "C"),
-        atom(3, "CM", "LIG", 1, -0.70, 1.21, 0.0, "C"),
-        atom(4, "N1", "LIG", 1, -0.70, -1.21, 0.0, "N"),
-    ) == {}
+    assert (
+        corrections(
+            atom(1, "CL", "LIG", 1, 0.0, 0.0, 0.0, "C"),
+            atom(2, "CK", "LIG", 1, 1.40, 0.0, 0.0, "C"),
+            atom(3, "CM", "LIG", 1, -0.70, 1.21, 0.0, "C"),
+            atom(4, "N1", "LIG", 1, -0.70, -1.21, 0.0, "N"),
+        )
+        == {}
+    )
 
 
 def test_a_carbon_named_cu_stays_carbon_and_a_real_copper_is_corrected():
     """3oc0: CU is a CH carbon. A copper sits >= 1.9 A from its ligands."""
 
-    assert corrections(
-        atom(1, "CU", "LIG", 1, 0.0, 0.0, 0.0, "C"),
-        atom(2, "CT", "LIG", 1, 1.52, 0.0, 0.0, "C"),
-        atom(3, "H9", "LIG", 1, -0.4, 1.0, 0.0, "H"),
-    ) == {}
+    assert (
+        corrections(
+            atom(1, "CU", "LIG", 1, 0.0, 0.0, 0.0, "C"),
+            atom(2, "CT", "LIG", 1, 1.52, 0.0, 0.0, "C"),
+            atom(3, "H9", "LIG", 1, -0.4, 1.0, 0.0, "H"),
+        )
+        == {}
+    )
     assert corrections(
         atom(1, "CU1", "LIG", 1, 0.0, 0.0, 0.0, "C"),
         atom(2, "N1", "LIG", 1, 2.0, 0.0, 0.0, "N"),
@@ -331,10 +352,13 @@ def test_a_carbon_named_cu_stays_carbon_and_a_real_copper_is_corrected():
 
 
 def test_a_metal_named_atom_with_a_short_heavy_bond_stays():
-    assert corrections(
-        atom(1, "ZN", "LIG", 1, 0.0, 0.0, 0.0, "Z"),
-        atom(2, "N1", "LIG", 1, 1.47, 0.0, 0.0, "N"),
-    ) == {}
+    assert (
+        corrections(
+            atom(1, "ZN", "LIG", 1, 0.0, 0.0, 0.0, "Z"),
+            atom(2, "N1", "LIG", 1, 1.47, 0.0, 0.0, "N"),
+        )
+        == {}
+    )
 
 
 def test_a_selenium_between_two_carbons_is_corrected():
@@ -356,11 +380,14 @@ def test_two_chlorines_on_one_carbon_are_both_corrected():
 
 
 def test_hydrogen_is_recognised_by_name_when_the_column_is_empty():
-    assert corrections(
-        atom(1, "CL1", "LIG", 1, 0.0, 0.0, 0.0, "C"),
-        atom(2, "C2", "LIG", 1, 1.53, 0.0, 0.0, "C"),
-        atom(3, "H1", "LIG", 1, -0.36, 1.03, 0.0, ""),
-    ) == {}
+    assert (
+        corrections(
+            atom(1, "CL1", "LIG", 1, 0.0, 0.0, 0.0, "C"),
+            atom(2, "C2", "LIG", 1, 1.53, 0.0, 0.0, "C"),
+            atom(3, "H1", "LIG", 1, -0.36, 1.03, 0.0, ""),
+        )
+        == {}
+    )
 
 
 def test_neighbours_count_only_within_the_same_residue():
@@ -391,23 +418,32 @@ def test_every_model_is_corrected_with_its_own_neighbours():
 def test_unreadable_coordinates_are_not_corrected():
     line = atom(1, "CL1", "LIG", 1, 0.0, 0.0, 0.0, "C")
     line = line[:30] + "   xxxxx" + line[38:]
-    assert corrections(line, atom(2, "C1", "LIG", 1, 1.75, 0.0, 0.0, "C")) == {}
+    assert (
+        corrections(line, atom(2, "C1", "LIG", 1, 1.75, 0.0, 0.0, "C")) == {}
+    )
 
 
 def test_disagreements_and_the_corrected_file_agree(pdb_file):
     """The preflight flag and the correction now make the same decision."""
 
-    text = "\n".join([
-        atom(1, "CL1", "LIG", 1, 0.0, 0.0, 0.0, "C"),
-        atom(2, "C1", "LIG", 1, 1.75, 0.0, 0.0, "C"),
-        atom(3, "CL", "LIG", 2, 10.0, 0.0, 0.0, "C"),
-        atom(4, "CK", "LIG", 2, 11.53, 0.0, 0.0, "C"),
-        atom(5, "CM", "LIG", 2, 9.5, 1.45, 0.0, "C"),
-    ]) + "\n"
+    text = (
+        "\n".join(
+            [
+                atom(1, "CL1", "LIG", 1, 0.0, 0.0, 0.0, "C"),
+                atom(2, "C1", "LIG", 1, 1.75, 0.0, 0.0, "C"),
+                atom(3, "CL", "LIG", 2, 10.0, 0.0, 0.0, "C"),
+                atom(4, "CK", "LIG", 2, 11.53, 0.0, 0.0, "C"),
+                atom(5, "CM", "LIG", 2, 9.5, 1.45, 0.0, "C"),
+            ]
+        )
+        + "\n"
+    )
     src = pdb_file(text)
     dst = src.with_name("corrected.pdb")
 
-    assert ligand_check.element_column_disagreements(str(src)) == ["CL1:C!=CL"]
+    assert ligand_check.element_column_disagreements(str(src)) == [
+        "CL1:C!=CL"
+    ]
     assert ligand_check.write_element_corrected(str(src), str(dst)) == [
         "CL1:C->CL"
     ]

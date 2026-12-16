@@ -88,7 +88,9 @@ def test_batch_preserves_input_order():
 
     assert result.returncode == 0, result.stderr
     assert lines(result) == ["CCO", "c1ccccc1", "CC(=O)O", "[NH3+]"]
-    assert lines(result) != sorted(lines(result)), "a sort must be detectable here"
+    assert lines(result) != sorted(
+        lines(result)
+    ), "a sort must be detectable here"
 
 
 # --------------------------------------------------
@@ -157,7 +159,9 @@ def test_touches_no_files(tmp_path):
 
     assert result.returncode == 0, result.stderr
     assert meta.read_text() == original, "the metadata file must be untouched"
-    assert sorted(p.name for p in tmp_path.iterdir()) == before, "no .bak, no new files"
+    assert (
+        sorted(p.name for p in tmp_path.iterdir()) == before
+    ), "no .bak, no new files"
 
 
 # ==================================================

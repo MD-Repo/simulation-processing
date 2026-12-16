@@ -42,7 +42,8 @@ SEM_SLOTS = max(1, int(os.environ.get("CREATE_PREVIEW_SLOTS", "8")))
 
 
 class Args(NamedTuple):
-    """ Command-line arguments """
+    """Command-line arguments"""
+
     structure: str
     trajectory: str
     out_file: str
@@ -52,51 +53,60 @@ class Args(NamedTuple):
 
 # --------------------------------------------------
 def get_args() -> Args:
-    """ Get command-line arguments """
+    """Get command-line arguments"""
 
     parser = argparse.ArgumentParser(
-        description='Create preview images',
-        formatter_class=argparse.ArgumentDefaultsHelpFormatter)
+        description="Create preview images",
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    )
 
-    parser.add_argument('-s',
-                        '--structure',
-                        help='Structure file',
-                        metavar='FILE',
-                        required=True)
+    parser.add_argument(
+        "-s",
+        "--structure",
+        help="Structure file",
+        metavar="FILE",
+        required=True,
+    )
 
-    parser.add_argument('-t',
-                        '--trajectory',
-                        help='Trajectory file',
-                        metavar='FILE',
-                        required=True)
+    parser.add_argument(
+        "-t",
+        "--trajectory",
+        help="Trajectory file",
+        metavar="FILE",
+        required=True,
+    )
 
-    parser.add_argument('-o',
-                        '--out-file',
-                        help='Output file',
-                        metavar='FILE',
-                        required=True)
+    parser.add_argument(
+        "-o", "--out-file", help="Output file", metavar="FILE", required=True
+    )
 
-    parser.add_argument('-H',
-                        '--height',
-                        help='Image height',
-                        metavar='INT',
-                        type=int,
-                        default=500)
+    parser.add_argument(
+        "-H",
+        "--height",
+        help="Image height",
+        metavar="INT",
+        type=int,
+        default=500,
+    )
 
-    parser.add_argument('-w',
-                        '--width',
-                        help='Image width',
-                        metavar='INT',
-                        type=int,
-                        default=500)
+    parser.add_argument(
+        "-w",
+        "--width",
+        help="Image width",
+        metavar="INT",
+        type=int,
+        default=500,
+    )
 
     args = parser.parse_args()
 
-    return Args(structure=args.structure,
-                trajectory=args.trajectory,
-                out_file=args.out_file,
-                height=args.height,
-                width=args.width)
+    return Args(
+        structure=args.structure,
+        trajectory=args.trajectory,
+        out_file=args.out_file,
+        height=args.height,
+        width=args.width,
+    )
 
 
 # --------------------------------------------------
@@ -259,7 +269,7 @@ def first_frame_xtc(path: str) -> bytes:
 
 # --------------------------------------------------
 def main() -> None:
-    """ Make a jazz noise here """
+    """Make a jazz noise here"""
 
     args = get_args()
     width = int(args.width)
@@ -270,7 +280,9 @@ def main() -> None:
 
     xtc_b64 = None
     if args.trajectory and os.path.isfile(args.trajectory):
-        xtc_b64 = base64.b64encode(first_frame_xtc(args.trajectory)).decode("ascii")
+        xtc_b64 = base64.b64encode(first_frame_xtc(args.trajectory)).decode(
+            "ascii"
+        )
 
     # Under the concurrent render storm an individual render can crash
     # (TargetClosedError) and even take its Xvfb down. Retry a few times; each
@@ -285,8 +297,11 @@ def main() -> None:
             break
         except Exception as err:  # noqa: BLE001 - retry any render failure
             last_err = err
-            print(f"[create_preview] render attempt {attempt}/{MAX_RENDER_TRIES} "
-                  f"failed: {err}", file=sys.stderr)
+            print(
+                f"[create_preview] render attempt {attempt}/{MAX_RENDER_TRIES} "
+                f"failed: {err}",
+                file=sys.stderr,
+            )
             time.sleep(2)
     if last_err is not None:
         raise last_err
@@ -295,7 +310,9 @@ def main() -> None:
 
 
 # --------------------------------------------------
-def render_once(pdb: str, xtc_b64, width: int, height: int, out_file: str) -> None:
+def render_once(
+    pdb: str, xtc_b64, width: int, height: int, out_file: str
+) -> None:
     """Render a single thumbnail in a fresh Xvfb + browser (one attempt)."""
 
     with ensure_display(), sync_playwright() as p:
@@ -310,21 +327,30 @@ def render_once(pdb: str, xtc_b64, width: int, height: int, out_file: str) -> No
             ],
         )
         try:
-            page = browser.new_page(viewport={"width": width, "height": height})
-            page.on("pageerror", lambda err: print(f"[browser error] {err}", file=sys.stderr))
+            page = browser.new_page(
+                viewport={"width": width, "height": height}
+            )
+            page.on(
+                "pageerror",
+                lambda err: print(f"[browser error] {err}", file=sys.stderr),
+            )
             page.set_content(
                 "<html><head></head><body style='margin:0'>"
                 f"<div id='app' style='position:absolute;inset:0;width:{width}px;height:{height}px'></div>"
                 "</body></html>"
             )
             page.add_style_tag(path=MOLSTAR_CSS)
-            page.add_style_tag(content=".msp-viewport-controls,.msp-viewport-top-left-controls{display:none!important}")
+            page.add_style_tag(
+                content=".msp-viewport-controls,.msp-viewport-top-left-controls{display:none!important}"
+            )
             page.add_script_tag(path=MOLSTAR_JS)
             page.set_default_timeout(180 * 10**3)
             page.evaluate(LOAD_JS, {"pdb": pdb, "xtcB64": xtc_b64})
             page.wait_for_timeout(2500)
             # Screenshot the molstar canvas directly (no HTML overlays).
-            canvas = page.query_selector("canvas.msp-canvas") or page.query_selector("canvas")
+            canvas = page.query_selector(
+                "canvas.msp-canvas"
+            ) or page.query_selector("canvas")
             canvas.screenshot(path=out_file)
             # The render is on a white background; turn that background
             # transparent so the thumbnail composites cleanly on the site.
@@ -334,5 +360,5 @@ def render_once(pdb: str, xtc_b64, width: int, height: int, out_file: str) -> No
 
 
 # --------------------------------------------------
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

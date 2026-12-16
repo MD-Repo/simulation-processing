@@ -39,9 +39,9 @@ def meta():
 def recorded():
     """What mol_id.py wrote for this bundle when it was actually imported."""
 
-    return json.loads((BUNDLE / "processed/inferred_ligands.json").read_text())[0][
-        "structure"
-    ]
+    return json.loads(
+        (BUNDLE / "processed/inferred_ligands.json").read_text()
+    )[0]["structure"]
 
 
 def test_structure_file_name_points_at_a_file_that_exists(meta):
@@ -121,7 +121,9 @@ def test_the_inchikey_survived_the_move_to_rdkit(recorded):
     assert got.split("-")[0] == recorded["inchikey"].split("-")[0]
 
 
-def test_declared_against_perceived_gives_the_expected_verdict(meta, recorded):
+def test_declared_against_perceived_gives_the_expected_verdict(
+    meta, recorded
+):
     """The whole point, in one assertion."""
 
     declared = [lig["smiles"] for lig in meta["ligands"] if lig.get("smiles")]
@@ -148,7 +150,9 @@ def test_a_ligand_declared_only_by_inchi_is_invisible_to_this_path(meta):
     here rather than assumed to follow from the Rust tests.
     """
 
-    inchi_only = [{"name": "ethanol", "inchi": "InChI=1S/C2H6O/c1-2-3/h3H,2H2,1H3"}]
+    inchi_only = [
+        {"name": "ethanol", "inchi": "InChI=1S/C2H6O/c1-2-3/h3H,2H2,1H3"}
+    ]
     declared = [lig["smiles"] for lig in inchi_only if lig.get("smiles")]
 
     assert declared == []
@@ -158,7 +162,9 @@ def test_a_ligand_declared_only_by_inchi_is_invisible_to_this_path(meta):
     )
 
 
-def test_the_redacted_fixture_still_carries_the_contributors_real_chemistry(meta):
+def test_the_redacted_fixture_still_carries_the_contributors_real_chemistry(
+    meta,
+):
     """Redaction removed the contributor's name, ORCID, email and institution.
     It must not have touched anything a test reads -- if it did, these tests
     would be checking a file we invented rather than one we received.

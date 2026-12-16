@@ -58,7 +58,10 @@ def agree(smiles: str, inchi: str) -> Tuple[str, str]:
 
     from_smiles = compare_smiles.to_inchi(mol)
     if not from_smiles:
-        return UNVERIFIABLE, "no InChI could be computed from the declared smiles"
+        return (
+            UNVERIFIABLE,
+            "no InChI could be computed from the declared smiles",
+        )
 
     ours = compare_smiles.inchi_layers(from_smiles)
     theirs = compare_smiles.inchi_layers(inchi)
@@ -76,7 +79,10 @@ def agree(smiles: str, inchi: str) -> Tuple[str, str]:
     # and the answer is knowable. Same trap as the one recorded against
     # ligand_check.check() for the inferred side.
     if our_formula != their_formula:
-        return STOP, f"formula differs: {our_formula} from smiles, {their_formula} declared"
+        return (
+            STOP,
+            f"formula differs: {our_formula} from smiles, {their_formula} declared",
+        )
 
     our_c = ours.get("c", "")
     their_c = theirs.get("c", "")
@@ -84,13 +90,19 @@ def agree(smiles: str, inchi: str) -> Tuple[str, str]:
         # Formulas already agree, so there is nothing left that this pair can
         # settle. Not a mismatch -- an absent layer is a failed comparison, the
         # same doctrine compare_smiles and ligand_check already follow.
-        return UNVERIFIABLE, "no connectivity layer on one side; formulas agree"
+        return (
+            UNVERIFIABLE,
+            "no connectivity layer on one side; formulas agree",
+        )
 
     if our_c != their_c:
         return STOP, "connectivity differs"
 
     if ours.get("h", "") != theirs.get("h", ""):
-        return STOP, "hydrogen layer differs: same skeleton, different protons"
+        return (
+            STOP,
+            "hydrogen layer differs: same skeleton, different protons",
+        )
 
     our_stereo = _stereo(ours)
     their_stereo = _stereo(theirs)

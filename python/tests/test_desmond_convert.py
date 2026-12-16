@@ -17,7 +17,9 @@ import sys
 
 import pytest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(
+    0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+)
 
 import maestro  # noqa: E402
 import desmond_convert as dc  # noqa: E402
@@ -59,7 +61,9 @@ def test_particles_are_in_msys_order():
     skipped. Not the ffio_sites template order (O H H M for TIP4P)."""
 
     s = tiny()
-    assert [p.name for p in s.particles] == "C1 C2 V1 O H1 H2 O H1 H2 M M".split()
+    assert [
+        p.name for p in s.particles
+    ] == "C1 C2 V1 O H1 H2 O H1 H2 M M".split()
     for p in s.particles:
         assert p.pseudo == (p.name in ("V1", "M"))
         if p.pseudo:
@@ -98,7 +102,9 @@ def test_atoms_drop_the_virtual_sites():
 
 
 def test_the_tokenizer_reads_as_msys_does():
-    toks = maestro.tokenize('a#comment# b "x \\" y" <> "<>" c[3]{ } # to eol\nd')
+    toks = maestro.tokenize(
+        'a#comment# b "x \\" y" <> "<>" c[3]{ } # to eol\nd'
+    )
     assert [t.text for t in toks] == [
         "a#comment#",
         "b",
@@ -158,14 +164,18 @@ def test_the_pdb_has_the_atoms_in_order():
     buf = io.StringIO()
     dc.write_pdb(buf, atoms, s.box)
     lines = buf.getvalue().strip().splitlines()
-    assert lines[0].startswith("CRYST1   50.000   50.000   50.000  90.00  90.00  90.00")
+    assert lines[0].startswith(
+        "CRYST1   50.000   50.000   50.000  90.00  90.00  90.00"
+    )
     records = [l for l in lines if l.startswith("ATOM")]
     assert len(records) == 8
     # Columns: name 13-16, residue 18-21, chain 22, residue number 23-26,
     # x 31-38, segment 73-76, element 77-78.
     r = records[2]
     assert r[12:16] == " O  "
-    assert r[17:21].strip() == "T4P" and r[21] == "W" and r[22:26].strip() == "1"
+    assert (
+        r[17:21].strip() == "T4P" and r[21] == "W" and r[22:26].strip() == "1"
+    )
     assert r[30:38].strip() == "20.000"
     assert r[72:76].strip() == "WAT" and r[76:78].strip() == "O"
 
@@ -223,9 +233,18 @@ def test_a_split_residue_is_brought_together():
 
     assert n == 2
     assert (
-        " ".join(f"{a.name}{a.residue_index}" for a in got) == "N0 CA0 H0 N1 CA1 H1 O2"
+        " ".join(f"{a.name}{a.residue_index}" for a in got)
+        == "N0 CA0 H0 N1 CA1 H1 O2"
     )
-    assert got_keep == [0, 1, 5, 2, 3, 6, 7], "each atom keeps its own particle"
+    assert got_keep == [
+        0,
+        1,
+        5,
+        2,
+        3,
+        6,
+        7,
+    ], "each atom keeps its own particle"
     assert got_bonds == [(0, 1), (0, 2), (1, 3), (3, 5)]
 
     in_order = [
@@ -285,9 +304,20 @@ def test_a_converted_run_maps_every_atom(tmp_path):
 
     r = dc.convert(TINY, trj, pdb, xtc, bonds)
 
-    assert (r.atoms, r.particles, r.pseudo, r.frames, r.dt) == (8, 11, 3, 2, 10)
-    assert r.pseudo_on == {"LIG": 1, "T4P": 2}, "the solute's one and the waters' two"
-    assert r.match_frame == 1 and r.match_spread <= 1e-4, "the .cms is frame 1 exactly"
+    assert (r.atoms, r.particles, r.pseudo, r.frames, r.dt) == (
+        8,
+        11,
+        3,
+        2,
+        10,
+    )
+    assert r.pseudo_on == {
+        "LIG": 1,
+        "T4P": 2,
+    }, "the solute's one and the waters' two"
+    assert (
+        r.match_frame == 1 and r.match_spread <= 1e-4
+    ), "the .cms is frame 1 exactly"
     assert r.matched
     assert r.bonds == 5 and r.forcefields == ["tiny ff", "tip4p"]
     assert r.renamed == 0 and r.named == 0 and r.regrouped == 0
@@ -310,7 +340,11 @@ def test_a_misordered_trajectory_is_refused(tmp_path):
 
     trj = str(tmp_path / "tiny_trj")
     write_dtr(trj, "template")
-    pdb, xtc, bonds = tmp_path / "s.pdb", tmp_path / "s.xtc", tmp_path / "b.json"
+    pdb, xtc, bonds = (
+        tmp_path / "s.pdb",
+        tmp_path / "s.xtc",
+        tmp_path / "b.json",
+    )
     pdb.write_text("previous")
     with pytest.raises(ValueError, match="do not map"):
         dc.convert(TINY, trj, str(pdb), str(xtc), str(bonds))
@@ -332,13 +366,20 @@ def test_a_trajectory_of_another_system_is_refused(tmp_path):
                 cell_lengths=np.full((1, 3), 50.0, np.float32), cell_angles=np.full((1, 3), 90.0, np.float32))  # fmt: skip
     os.rename(trj + ".dtr", trj)
     with pytest.raises(ValueError, match="not the same system"):
-        dc.convert(TINY, trj, str(tmp_path / "s.pdb"), str(tmp_path / "s.xtc"))
+        dc.convert(
+            TINY, trj, str(tmp_path / "s.pdb"), str(tmp_path / "s.xtc")
+        )
 
 
 def test_without_a_trajectory_only_the_pdb_is_written(tmp_path):
     pdb = str(tmp_path / "s.pdb")
     r = dc.convert(TINY, None, pdb, None)
-    assert r.atoms == 8 and r.frames == 0 and r.match_frame == -1 and not r.matched
+    assert (
+        r.atoms == 8
+        and r.frames == 0
+        and r.match_frame == -1
+        and not r.matched
+    )
     assert os.path.exists(pdb)
     json.dumps(r._asdict())  # nothing in the report that JSON cannot carry
 
@@ -354,7 +395,11 @@ def test_command_reports_json_and_cleans_up_on_failure(tmp_path):
     )  # fmt: skip
     assert p.returncode == 0, p.stderr
     report = json.loads(p.stdout.strip().splitlines()[-1])
-    assert report["atoms"] == 8 and report["frames"] == 2 and report["match_frame"] == 1
+    assert (
+        report["atoms"] == 8
+        and report["frames"] == 2
+        and report["match_frame"] == 1
+    )
 
     write_dtr(str(tmp_path / "bad_trj"), "template")
     p = subprocess.run(
@@ -379,7 +424,9 @@ def test_a_negative_residue_number_stays_negative_in_the_pdb():
         and dc.wrap_resid(12345) == 2345
     )
     buf = io.StringIO()
-    dc.write_pdb(buf, [particle(name="C", resname="ACE", resid=-1)], maestro.ZERO_BOX)
+    dc.write_pdb(
+        buf, [particle(name="C", resname="ACE", resid=-1)], maestro.ZERO_BOX
+    )
     assert buf.getvalue().splitlines()[0][22:26] == "  -1"
 
 

@@ -24,14 +24,23 @@ def test_servers_get_different_directories():
 
 @pytest.mark.parametrize("server", ["prod", "staging"])
 def test_get_args_defaults_to_the_server_directory(monkeypatch, server):
-    monkeypatch.setattr(sys, "argv", ["backup_database.py", "--server", server])
+    monkeypatch.setattr(
+        sys, "argv", ["backup_database.py", "--server", server]
+    )
     assert backup_database.get_args().work_dir == default_work_dir(server)
 
 
 def test_explicit_work_dir_wins(monkeypatch, tmp_path):
     monkeypatch.setattr(
-        sys, "argv",
-        ["backup_database.py", "--server", "staging", "--work-dir", str(tmp_path)],
+        sys,
+        "argv",
+        [
+            "backup_database.py",
+            "--server",
+            "staging",
+            "--work-dir",
+            str(tmp_path),
+        ],
     )
     assert backup_database.get_args().work_dir == str(tmp_path)
 
@@ -42,5 +51,7 @@ def test_two_replicas_are_required_by_default(monkeypatch):
 
 
 def test_single_replica_ok_is_opt_in(monkeypatch):
-    monkeypatch.setattr(sys, "argv", ["backup_database.py", "--single-replica-ok"])
+    monkeypatch.setattr(
+        sys, "argv", ["backup_database.py", "--single-replica-ok"]
+    )
     assert backup_database.get_args().single_replica_ok is True

@@ -16,7 +16,9 @@ import sys
 
 import pytest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(
+    0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+)
 
 import reduce_tpr as rt  # noqa: E402
 
@@ -64,7 +66,9 @@ def fake_gmx(tmp_path, natoms=3, version="2024.2"):
     return str(gmx)
 
 
-def test_reduce_runs_convert_tpr_with_the_selected_atoms(tmp_path, monkeypatch):
+def test_reduce_runs_convert_tpr_with_the_selected_atoms(
+    tmp_path, monkeypatch
+):
     gmx = fake_gmx(tmp_path, natoms=3)
     monkeypatch.setattr(rt, "select_indices", lambda tpr, sel: ([0, 1, 2], 7))
     tpr, out = tmp_path / "full.tpr", tmp_path / "saved.tpr"
@@ -76,17 +80,26 @@ def test_reduce_runs_convert_tpr_with_the_selected_atoms(tmp_path, monkeypatch):
     assert out.read_bytes() == b"TPRsaved\n"
 
 
-def test_reduce_refuses_a_count_that_differs_from_the_selection(tmp_path, monkeypatch):
+def test_reduce_refuses_a_count_that_differs_from_the_selection(
+    tmp_path, monkeypatch
+):
     gmx = fake_gmx(tmp_path, natoms=5)
     monkeypatch.setattr(rt, "select_indices", lambda tpr, sel: ([0, 1, 2], 7))
     (tmp_path / "full.tpr").write_bytes(b"TPR")
-    with pytest.raises(RuntimeError, match="holds 5 atoms and the selection 3"):
+    with pytest.raises(
+        RuntimeError, match="holds 5 atoms and the selection 3"
+    ):
         rt.reduce(
-            str(tmp_path / "full.tpr"), "resname PRO", str(tmp_path / "saved.tpr"), gmx
+            str(tmp_path / "full.tpr"),
+            "resname PRO",
+            str(tmp_path / "saved.tpr"),
+            gmx,
         )
 
 
-def test_a_cut_that_fails_its_check_leaves_the_previous_output(tmp_path, monkeypatch):
+def test_a_cut_that_fails_its_check_leaves_the_previous_output(
+    tmp_path, monkeypatch
+):
     """gmx writes the cut beside --out, and it moves onto --out only once
     gmx dump counts the selection's atoms in it."""
     gmx = fake_gmx(tmp_path, natoms=5)
@@ -145,9 +158,7 @@ GRO = """test
     5SOL      O    7   2.300   2.300   2.000
    3.00000   3.00000   3.00000
 """
-MDP = (
-    "integrator = md\nnsteps = 0\ncutoff-scheme = Verlet\nrvdw = 0.9\nrcoulomb = 0.9\n"
-)
+MDP = "integrator = md\nnsteps = 0\ncutoff-scheme = Verlet\nrvdw = 0.9\nrcoulomb = 0.9\n"
 
 
 def test_a_real_tpr_is_cut_to_the_saved_atoms(tmp_path):
@@ -155,7 +166,11 @@ def test_a_real_tpr_is_cut_to_the_saved_atoms(tmp_path):
     if gmx is None:
         pytest.skip("no gmx on the PATH")
     pytest.importorskip("MDAnalysis")
-    for name, body in (("topol.top", TOP), ("conf.gro", GRO), ("run.mdp", MDP)):
+    for name, body in (
+        ("topol.top", TOP),
+        ("conf.gro", GRO),
+        ("run.mdp", MDP),
+    ):
         (tmp_path / name).write_text(body)
     full = tmp_path / "full.tpr"
     p = subprocess.run(

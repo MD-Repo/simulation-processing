@@ -132,30 +132,53 @@ def get_args() -> Args:
         "Read-only; pair with replace_and_record.py to repair.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    parser.add_argument("-s", "--server", choices=["prod", "staging"],
-                        required=True)
-    parser.add_argument("-i", "--simulation-id", type=int, nargs="+",
-                        default=[], metavar="INT", dest="simulation_ids")
-    parser.add_argument("-r", "--id-range", nargs=2, type=int, default=None,
-                        metavar=("LOW", "HIGH"),
-                        help="Inclusive simulation id range")
-    parser.add_argument("-c", "--collection", default=None, metavar="NAME",
-                        help="Every simulation in this collection -- the "
-                        "natural scope after a bulk wave")
     parser.add_argument(
-        "--record", default=None, metavar="TSV",
+        "-s", "--server", choices=["prod", "staging"], required=True
+    )
+    parser.add_argument(
+        "-i",
+        "--simulation-id",
+        type=int,
+        nargs="+",
+        default=[],
+        metavar="INT",
+        dest="simulation_ids",
+    )
+    parser.add_argument(
+        "-r",
+        "--id-range",
+        nargs=2,
+        type=int,
+        default=None,
+        metavar=("LOW", "HIGH"),
+        help="Inclusive simulation id range",
+    )
+    parser.add_argument(
+        "-c",
+        "--collection",
+        default=None,
+        metavar="NAME",
+        help="Every simulation in this collection -- the "
+        "natural scope after a bulk wave",
+    )
+    parser.add_argument(
+        "--record",
+        default=None,
+        metavar="TSV",
         help="A driver's processed.tsv; verifies the simulations its "
         "successful bundles produced. Complements the record rather than "
         "trusting it -- see the module docstring",
     )
     parser.add_argument(
-        "--placeholder-only", action="store_true",
+        "--placeholder-only",
+        action="store_true",
         help="Only simulations still flagged is_placeholder. These are the "
         "ones whose push did not verify, so they are where incomplete "
         "pushes are already known to be",
     )
     parser.add_argument(
-        "--exclude-placeholder", action="store_true",
+        "--exclude-placeholder",
+        action="store_true",
         help="Skip simulations still flagged is_placeholder. USE THIS WHILE "
         "A WAVE IS RUNNING: an in-flight push shows up as 0-byte and "
         "missing files, indistinguishable from real damage. What is left is "
@@ -163,7 +186,10 @@ def get_args() -> Args:
         "finished actually incomplete?",
     )
     parser.add_argument(
-        "--exclude-filename", nargs="+", default=[], metavar="NAME",
+        "--exclude-filename",
+        nargs="+",
+        default=[],
+        metavar="NAME",
         dest="exclude_filenames",
         help="Skip rows with this filename. For a filename whose rows are "
         "known to disagree with IRODS for a diagnosed, benign reason -- "
@@ -175,22 +201,40 @@ def get_args() -> Args:
         "blinds the sweep to genuine damage to it, so exclude deliberately "
         "and sweep the name separately once its rows are repaired",
     )
-    parser.add_argument("-t", "--tables", nargs="+", default=list(TABLES),
-                        choices=list(TABLES))
-    parser.add_argument("--threads", type=int, default=8, metavar="INT",
-                        help="Concurrent IRODS lookups. Point lookups are "
-                        "cheap, but this shares CyVerse's connection ceiling "
-                        "with everything else running")
     parser.add_argument(
-        "--deep", action="store_true",
+        "-t",
+        "--tables",
+        nargs="+",
+        default=list(TABLES),
+        choices=list(TABLES),
+    )
+    parser.add_argument(
+        "--threads",
+        type=int,
+        default=8,
+        metavar="INT",
+        help="Concurrent IRODS lookups. Point lookups are "
+        "cheap, but this shares CyVerse's connection ceiling "
+        "with everything else running",
+    )
+    parser.add_argument(
+        "--deep",
+        action="store_true",
         help="Read every object back and hash it instead of trusting the "
         "registered checksum. Correct but expensive -- a whole wave is "
         "~6.6 TB. Use on a sample",
     )
-    parser.add_argument("-o", "--out", default=None, metavar="PATH",
-                        help="TSV of every finding, including the good ones")
     parser.add_argument(
-        "--manifest-out", default=None, metavar="PATH",
+        "-o",
+        "--out",
+        default=None,
+        metavar="PATH",
+        help="TSV of every finding, including the good ones",
+    )
+    parser.add_argument(
+        "--manifest-out",
+        default=None,
+        metavar="PATH",
         help="Write the bad rows in replace_and_record.py --manifest shape "
         "(simulation_id, filename, local_file). The local path is left "
         "empty: the bytes have to come from somewhere, and only a human "
@@ -198,22 +242,36 @@ def get_args() -> Args:
     )
     args = parser.parse_args()
 
-    scopes = [bool(args.simulation_ids), bool(args.id_range),
-              bool(args.collection), bool(args.record)]
+    scopes = [
+        bool(args.simulation_ids),
+        bool(args.id_range),
+        bool(args.collection),
+        bool(args.record),
+    ]
     if sum(scopes) != 1:
-        parser.error("give exactly one of --simulation-id, --id-range, "
-                     "--collection, --record")
+        parser.error(
+            "give exactly one of --simulation-id, --id-range, "
+            "--collection, --record"
+        )
     if args.placeholder_only and args.exclude_placeholder:
-        parser.error("--placeholder-only and --exclude-placeholder are "
-                     "opposites")
+        parser.error(
+            "--placeholder-only and --exclude-placeholder are " "opposites"
+        )
 
     return Args(
-        args.server, args.simulation_ids,
+        args.server,
+        args.simulation_ids,
         tuple(args.id_range) if args.id_range else None,
-        args.collection, args.record, args.placeholder_only,
-        args.exclude_placeholder, tuple(args.exclude_filenames),
-        tuple(args.tables), args.threads,
-        args.deep, args.out, args.manifest_out,
+        args.collection,
+        args.record,
+        args.placeholder_only,
+        args.exclude_placeholder,
+        tuple(args.exclude_filenames),
+        tuple(args.tables),
+        args.threads,
+        args.deep,
+        args.out,
+        args.manifest_out,
     )
 
 
@@ -283,9 +341,11 @@ def target_ids(cur, args: Args) -> List[int]:
         )
         ids = [r[0] for r in cur.fetchall()]
         if not ids:
-            print("NOTE: no simulations matched the record's bundle names by "
-                  "path; fall back to --collection or --id-range",
-                  file=sys.stderr)
+            print(
+                "NOTE: no simulations matched the record's bundle names by "
+                "path; fall back to --collection or --id-range",
+                file=sys.stderr,
+            )
 
     if args.placeholder_only and ids:
         cur.execute(
@@ -355,22 +415,26 @@ def inspect(session, root: str, row: Row, deep: bool) -> Finding:
         return Finding(row, "missing", f"{path} ({type(err).__name__})")
 
     if obj.size == 0 and (row.size or 0) > 0:
-        return Finding(row, "zero",
-                       f"{path} is 0 bytes, row says {row.size:,}")
+        return Finding(
+            row, "zero", f"{path} is 0 bytes, row says {row.size:,}"
+        )
 
     if row.size is not None and obj.size != row.size:
-        return Finding(row, "size",
-                       f"{path} irods={obj.size:,} row={row.size:,}")
+        return Finding(
+            row, "size", f"{path} irods={obj.size:,} row={row.size:,}"
+        )
 
     if deep:
         try:
             got = md5_irods(session, path).lower()
         except Exception as err:
-            return Finding(row, "unreadable",
-                           f"{path} ({type(err).__name__})")
+            return Finding(
+                row, "unreadable", f"{path} ({type(err).__name__})"
+            )
         if row.md5 and got != row.md5.lower():
-            return Finding(row, "checksum",
-                           f"{path} read={got} row={row.md5}")
+            return Finding(
+                row, "checksum", f"{path} read={got} row={row.md5}"
+            )
         return Finding(row, "ok", "bytes read back and hashed")
 
     registered = (obj.checksum or "").replace("sha2:", "").strip().lower()
@@ -378,8 +442,9 @@ def inspect(session, root: str, row: Row, deep: bool) -> Finding:
         # Never forced -- see the module docstring on HIERARCHY_ERROR.
         return Finding(row, "no-checksum", f"{path} has none registered")
     if row.md5 and registered != row.md5.lower():
-        return Finding(row, "checksum",
-                       f"{path} registered={registered} row={row.md5}")
+        return Finding(
+            row, "checksum", f"{path} registered={registered} row={row.md5}"
+        )
 
     return Finding(row, "ok", "")
 
@@ -403,8 +468,11 @@ def main() -> None:
     if not rows:
         sys.exit(f"{len(ids):,} simulation(s) in scope but no file rows")
 
-    print(f"{len(rows):,} file row(s) across {len(ids):,} simulation(s), "
-          f"server {args.server}{'  [DEEP]' if args.deep else ''}", flush=True)
+    print(
+        f"{len(rows):,} file row(s) across {len(ids):,} simulation(s), "
+        f"server {args.server}{'  [DEEP]' if args.deep else ''}",
+        flush=True,
+    )
 
     root = f"/iplant/home/shared/mdrepo/{args.server}/release"
     irods_env = os.environ.get(
@@ -413,19 +481,24 @@ def main() -> None:
     )
 
     findings: List[Finding] = []
-    with iRODSSession(irods_env_file=irods_env,
-                      connection_timeout=300) as session:
+    with iRODSSession(
+        irods_env_file=irods_env, connection_timeout=300
+    ) as session:
         with ThreadPoolExecutor(max_workers=args.threads) as pool:
             for num, finding in enumerate(
-                pool.map(lambda r: inspect(session, root, r, args.deep), rows),
+                pool.map(
+                    lambda r: inspect(session, root, r, args.deep), rows
+                ),
                 start=1,
             ):
                 findings.append(finding)
                 if finding.verdict != "ok":
-                    print(f"  {finding.verdict.upper():<12} "
-                          f"{finding.row.simulation_id} "
-                          f"{finding.row.filename}: {finding.detail}",
-                          flush=True)
+                    print(
+                        f"  {finding.verdict.upper():<12} "
+                        f"{finding.row.simulation_id} "
+                        f"{finding.row.filename}: {finding.detail}",
+                        flush=True,
+                    )
                 if num % 500 == 0:
                     print(f"  .. {num:,}/{len(rows):,}", flush=True)
 
@@ -440,9 +513,11 @@ def main() -> None:
         with open(args.out, "w") as fh:
             fh.write("table\tsimulation_id\tfilename\tverdict\tdetail\n")
             for f in findings:
-                fh.write(f"{f.row.table}\t{f.row.simulation_id}\t"
-                         f"{f.row.filename}\t{f.verdict}\t"
-                         f"{' '.join(f.detail.split())}\n")
+                fh.write(
+                    f"{f.row.table}\t{f.row.simulation_id}\t"
+                    f"{f.row.filename}\t{f.verdict}\t"
+                    f"{' '.join(f.detail.split())}\n"
+                )
         print(f"Report: {args.out}")
 
     if args.manifest_out and bad:
@@ -450,8 +525,10 @@ def main() -> None:
             fh.write("simulation_id\tfilename\tlocal_file\n")
             for f in bad:
                 fh.write(f"{f.row.simulation_id}\t{f.row.filename}\t\n")
-        print(f"Manifest (local paths left blank, fill before use): "
-              f"{args.manifest_out}")
+        print(
+            f"Manifest (local paths left blank, fill before use): "
+            f"{args.manifest_out}"
+        )
 
     # Non-zero so this can gate a wave's completion in a script rather than
     # needing someone to read the tally.

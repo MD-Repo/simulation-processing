@@ -47,7 +47,9 @@ TRR_VERSION = b"GMX_trn_file"
 XTC_HEADER = 16
 XTC_TIME_OFFSET = 12
 XTC_BOX = 36
-XTC_COMPRESSED_PREAMBLE = 4 + 4 * 6 + 4  # precision, minint[3], maxint[3], smallidx
+XTC_COMPRESSED_PREAMBLE = (
+    4 + 4 * 6 + 4
+)  # precision, minint[3], maxint[3], smallidx
 XTC_RAW_ATOM_LIMIT = 9
 TRR_FIXED_HEADER = 4 + 4 + 4 + 12 + 10 * 4 + 4 + 4 + 4
 DCD_HEADER_RECORD = 84
@@ -93,7 +95,11 @@ def identify(path: str) -> Optional[str]:
     netcdf, hdf5, dtr, or None."""
 
     if os.path.isdir(path):
-        return "dtr" if os.path.exists(os.path.join(path, "clickme.dtr")) else None
+        return (
+            "dtr"
+            if os.path.exists(os.path.join(path, "clickme.dtr"))
+            else None
+        )
     with open(path, "rb") as fh:
         head = fh.read(8)
     if len(head) >= 4:
@@ -102,7 +108,11 @@ def identify(path: str) -> Optional[str]:
             return "xtc"
         if magic == TRR_MAGIC:
             return "trr"
-        if head[:4] == b"CDF\x01" or head[:4] == b"CDF\x02" or head[:4] == b"CDF\x05":
+        if (
+            head[:4] == b"CDF\x01"
+            or head[:4] == b"CDF\x02"
+            or head[:4] == b"CDF\x05"
+        ):
             return "netcdf"
         if head == b"\x89HDF\r\n\x1a\n":
             return "hdf5"
@@ -110,7 +120,10 @@ def identify(path: str) -> Optional[str]:
             len(head) == 8
             and head[4:8] == b"CORD"
             and DCD_HEADER_RECORD
-            in (struct.unpack("<i", head[:4])[0], struct.unpack(">i", head[:4])[0])
+            in (
+                struct.unpack("<i", head[:4])[0],
+                struct.unpack(">i", head[:4])[0],
+            )
         ):
             return "dcd"
     return None
@@ -188,7 +201,9 @@ class Run:
 
     def byte_range(self, start: int, stop: int) -> tuple[int, int]:
         """The byte range of frames [start, stop)."""
-        end = self.frames[stop].start if stop < len(self.frames) else self.size
+        end = (
+            self.frames[stop].start if stop < len(self.frames) else self.size
+        )
         return self.frames[start].start, end
 
     def digest(self, fh: BinaryIO, i: int) -> str:
@@ -197,7 +212,9 @@ class Run:
         a, b = self.byte_range(i, i + 1)
         a += self.skip
         if a > b:
-            raise BadTrajectory(f"frame {i} of {self.name} is shorter than its header")
+            raise BadTrajectory(
+                f"frame {i} of {self.name} is shorter than its header"
+            )
         fh.seek(a)
         return hashlib.sha1(fh.read(b - a)).hexdigest()
 
@@ -255,7 +272,9 @@ def walk_xtc(fh: BinaryIO, size: int, name: str) -> list[Frame]:
         if pos > size:
             raise BadTrajectory(f"{name}: truncated at frame {len(frames)}")
         frames.append(
-            Frame(offset, pos, t, offset + XTC_TIME_OFFSET, False, ">", natoms)
+            Frame(
+                offset, pos, t, offset + XTC_TIME_OFFSET, False, ">", natoms
+            )
         )
     if not frames:
         raise BadTrajectory(f"{name}: no readable frames")
@@ -284,7 +303,9 @@ def walk_trr(fh: BinaryIO, size: int, name: str) -> list[Frame]:
         sizes = struct.unpack(">10i", head[24:64])
         natoms, step, nre = struct.unpack(">iii", head[64:76])
         if any(s < 0 for s in sizes):
-            raise BadTrajectory(f"{name}: negative block size at frame {len(frames)}")
+            raise BadTrajectory(
+                f"{name}: negative block size at frame {len(frames)}"
+            )
         box, x, v, f = sizes[2], sizes[7], sizes[8], sizes[9]
         if box:
             real = box // 9
@@ -315,7 +336,15 @@ def walk_trr(fh: BinaryIO, size: int, name: str) -> list[Frame]:
                 f"{name}: atom count changes mid-file ({natoms0} -> {natoms} at frame {len(frames)})"
             )
         frames.append(
-            Frame(offset, pos, t, offset + TRR_FIXED_HEADER, real == 8, ">", natoms)
+            Frame(
+                offset,
+                pos,
+                t,
+                offset + TRR_FIXED_HEADER,
+                real == 8,
+                ">",
+                natoms,
+            )
         )
     if not frames:
         raise BadTrajectory(f"{name}: no readable frames")
@@ -399,7 +428,9 @@ def read_dcd_header(fh: BinaryIO, name: str) -> DCDHeader:
     )
 
 
-def walk_dcd(fh: BinaryIO, size: int, name: str) -> tuple[DCDHeader, list[Frame]]:
+def walk_dcd(
+    fh: BinaryIO, size: int, name: str
+) -> tuple[DCDHeader, list[Frame]]:
     h = read_dcd_header(fh, name)
     if h.natoms <= 0:
         raise BadTrajectory(f"{name}: header states {h.natoms} atoms")
@@ -428,7 +459,8 @@ def walk_dcd(fh: BinaryIO, size: int, name: str) -> tuple[DCDHeader, list[Frame]
             )
     frames = [
         Frame(
-            h.header_bytes + i * h.frame_bytes, h.header_bytes + (i + 1) * h.frame_bytes
+            h.header_bytes + i * h.frame_bytes,
+            h.header_bytes + (i + 1) * h.frame_bytes,
         )
         for i in range(n)
     ]
@@ -463,7 +495,12 @@ def read_run(path: str) -> Run:
         if fmt == "xtc":
             frames = walk_xtc(fh, size, name)
             return Run(
-                "xtc", name, frames, size, skip=XTC_HEADER, natoms=frames[0].natoms
+                "xtc",
+                name,
+                frames,
+                size,
+                skip=XTC_HEADER,
+                natoms=frames[0].natoms,
             )
         frames = walk_trr(fh, size, name)
         real = 8 if frames[0].wide else 4
@@ -490,7 +527,9 @@ class _CDF:
 
     def _take(self, n: int) -> bytes:
         if self.pos + n > len(self.buf):
-            raise BadTrajectory(f"{self.name}: header ends early at byte {self.pos}")
+            raise BadTrajectory(
+                f"{self.name}: header ends early at byte {self.pos}"
+            )
         b = self.buf[self.pos : self.pos + n]
         self.pos += n
         return b
@@ -518,7 +557,19 @@ class _CDF:
         return 0 if n == 0xFFFFFFFF else n
 
 
-_CDF_SIZES = {1: 1, 2: 1, 3: 2, 4: 4, 5: 4, 6: 8, 7: 1, 8: 2, 9: 4, 10: 8, 11: 8}
+_CDF_SIZES = {
+    1: 1,
+    2: 1,
+    3: 2,
+    4: 4,
+    5: 4,
+    6: 8,
+    7: 1,
+    8: 2,
+    9: 4,
+    10: 8,
+    11: 8,
+}
 
 
 def netcdf_time_stamps(fh: BinaryIO, size: int, name: str) -> list[Frame]:
@@ -666,7 +717,9 @@ def hdf5_time_dataset(path: str):
         if not isinstance(units, str):
             units = str(units)
         if not time_scale(units)[1]:
-            raise Refused(f"the time dataset is in {units!r}, not picoseconds")
+            raise Refused(
+                f"the time dataset is in {units!r}, not picoseconds"
+            )
         return f, td
     except Exception:
         f.close()
@@ -682,7 +735,8 @@ def write_piece(
 ) -> None:
     """Write a trajectory of the given frames: the head of run, with a DCD's
     frame count set to them, then the byte ranges in pieces, each
-    (path, from, to), copied as they are. Nothing is left behind on failure."""
+    (path, from, to), copied as they are. Nothing is left behind on failure.
+    """
 
     os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
     for path, _, _ in pieces:
@@ -695,7 +749,9 @@ def write_piece(
         with open(tmp, "wb") as out:
             if run.format == "dcd" and run.dcd is not None:
                 head = bytearray(run.head)
-                struct.pack_into(run.dcd.order + "i", head, DCD_NSET_OFFSET, frames)
+                struct.pack_into(
+                    run.dcd.order + "i", head, DCD_NSET_OFFSET, frames
+                )
                 out.write(head)
             for path, a, b in pieces:
                 with open(path, "rb") as src:

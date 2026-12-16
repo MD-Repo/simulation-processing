@@ -65,7 +65,7 @@ def get_args() -> Args:
 
 # --------------------------------------------------
 def describe(path: str) -> str:
-    """"<path> (N bytes)" or a note that it is missing, for error output."""
+    """ "<path> (N bytes)" or a note that it is missing, for error output."""
 
     try:
         return f"{path} ({os.path.getsize(path):,} bytes)"
@@ -168,7 +168,11 @@ def main() -> None:
         trajectory.atoms.write(tmp_out, frames=sampled_frames)
     except Exception as e:
         cleanup(tmp_out)
-        die(f"failed to write sample: {type(e).__name__}: {e}", args, num_frames)
+        die(
+            f"failed to write sample: {type(e).__name__}: {e}",
+            args,
+            num_frames,
+        )
 
     # COUNT WHAT WAS WRITTEN, BEFORE IT IS MOVED INTO PLACE.
     #
@@ -202,14 +206,21 @@ def main() -> None:
             written += 1
     except Exception as e:
         cleanup(tmp_out)
-        die(f"wrote the sample but could not read it back: "
-            f"{type(e).__name__}: {e}", args, num_frames)
+        die(
+            f"wrote the sample but could not read it back: "
+            f"{type(e).__name__}: {e}",
+            args,
+            num_frames,
+        )
 
     if written != want:
         cleanup(tmp_out)
-        die(f"sample holds {written} frames, expected {want} from "
-            f"{num_frames} input frames at stride {keep.step}", args,
-            num_frames)
+        die(
+            f"sample holds {written} frames, expected {want} from "
+            f"{num_frames} input frames at stride {keep.step}",
+            args,
+            num_frames,
+        )
 
     try:
         os.replace(tmp_out, args.outfile)
@@ -217,8 +228,10 @@ def main() -> None:
         cleanup(tmp_out)
         die(f"failed to move sample into place: {e}", args, num_frames)
 
-    print(f"Wrote {want} of {num_frames} frames to '{args.outfile}' "
-          f"(stride {keep.step}, verified by reading it back)")
+    print(
+        f"Wrote {want} of {num_frames} frames to '{args.outfile}' "
+        f"(stride {keep.step}, verified by reading it back)"
+    )
 
 
 # --------------------------------------------------

@@ -17,7 +17,9 @@ import sys
 
 import pytest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(
+    0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+)
 
 import irods_write_canary as c  # noqa: E402
 
@@ -50,9 +52,9 @@ class FakeHandle:
         """
         self.sizes.append(size)
         if size is None or size < 0:
-            chunk = self._payload[self._pos:]
+            chunk = self._payload[self._pos :]
         else:
-            chunk = self._payload[self._pos:self._pos + size]
+            chunk = self._payload[self._pos : self._pos + size]
         self._pos += len(chunk)
         return chunk
 
@@ -310,7 +312,9 @@ def test_cleanup_failure_does_not_raise():
 
             self.data_objects = DO()
 
-    c._cleanup(Exploding(), "/some/path", "/nonexistent/local", lambda _m: None)
+    c._cleanup(
+        Exploding(), "/some/path", "/nonexistent/local", lambda _m: None
+    )
 
 
 # --------------------------------------------------
@@ -359,13 +363,15 @@ def test_readback_is_bounded_never_a_bare_read(fake_session, tmp_path):
     """
 
     holder = fake_session()
-    result = c.run_canary(server="prod", irods_env="ignored", size_mb=1,
-                          tmp_dir=str(tmp_path))
+    result = c.run_canary(
+        server="prod", irods_env="ignored", size_mb=1, tmp_dir=str(tmp_path)
+    )
 
     assert result.ok, result.detail
 
     sizes = holder["session"].read_sizes
     assert sizes, "the read-back never ran"
-    assert all(n is not None and n > 0 for n in sizes), (
-        f"read-back used an unbounded read: {sizes}")
+    assert all(
+        n is not None and n > 0 for n in sizes
+    ), f"read-back used an unbounded read: {sizes}"
     assert all(n <= c.READBACK_CHUNK for n in sizes)

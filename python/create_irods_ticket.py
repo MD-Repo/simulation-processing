@@ -159,7 +159,9 @@ def main() -> None:
     expires_at = None
     with iRODSSession(irods_env_file=irods_env) as session:
         if args.permission == "read":
-            expires_at = st.now_utc() + datetime.timedelta(days=args.lifetime_days)
+            expires_at = st.now_utc() + datetime.timedelta(
+                days=args.lifetime_days
+            )
             string = st.mint_read_ticket(session, args.path, expires_at)
         else:
             ticket = Ticket(session)

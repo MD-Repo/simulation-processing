@@ -181,7 +181,9 @@ def from_inchi(inchi: str, name: str) -> Dict[str, Optional[str]]:
 
     smiles = Chem.MolToSmiles(mol)
     if not smiles:
-        sys.exit(f'Ligand "{name}": no SMILES could be derived from the inchi')
+        sys.exit(
+            f'Ligand "{name}": no SMILES could be derived from the inchi'
+        )
 
     return {
         "smiles": smiles,
@@ -254,7 +256,9 @@ def main() -> None:
     """Make a jazz noise here"""
 
     args = get_args()
-    text = sys.stdin.read() if args.infile == "-" else open(args.infile).read()
+    text = (
+        sys.stdin.read() if args.infile == "-" else open(args.infile).read()
+    )
 
     try:
         ligands: List[Dict[str, Optional[str]]] = json.loads(text)

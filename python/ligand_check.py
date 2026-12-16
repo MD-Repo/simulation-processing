@@ -128,20 +128,29 @@ def _ligand_atoms(lines: Sequence[str]) -> List[dict]:
         # Ligand only: HETATM is a ligand by definition, but this corpus
         # writes its ligand as ATOM records (1aid/Pro_lig.pdb has 3,175 ATOM
         # and zero HETATM), so those are filtered by residue name.
-        if line.startswith("ATOM  ") and \
-                line[17:20].strip().upper() not in LIGAND_RESNAMES:
+        if (
+            line.startswith("ATOM  ")
+            and line[17:20].strip().upper() not in LIGAND_RESNAMES
+        ):
             continue
         try:
             xyz = (float(line[30:38]), float(line[38:46]), float(line[46:54]))
         except ValueError:
             xyz = None
-        atoms.append({
-            "i": i,
-            "res": (model, line[17:21].strip(), line[21], line[22:27].strip()),
-            "name": line[12:16].strip().upper(),
-            "element": line[76:78].strip().upper(),
-            "xyz": xyz,
-        })
+        atoms.append(
+            {
+                "i": i,
+                "res": (
+                    model,
+                    line[17:21].strip(),
+                    line[21],
+                    line[22:27].strip(),
+                ),
+                "name": line[12:16].strip().upper(),
+                "element": line[76:78].strip().upper(),
+                "xyz": xyz,
+            }
+        )
     return atoms
 
 
@@ -189,8 +198,11 @@ def element_corrections(lines: Sequence[str]) -> Dict[int, Tuple[str, str]]:
         implied = next(
             (e for e in TWO_LETTER_ELEMENTS if a["name"].startswith(e)), None
         )
-        if implied and a["element"] != implied and \
-                _fits(a, implied, by_res[a["res"]]):
+        if (
+            implied
+            and a["element"] != implied
+            and _fits(a, implied, by_res[a["res"]])
+        ):
             out[a["i"]] = (a["element"], implied)
     return out
 
@@ -211,10 +223,12 @@ def element_column_disagreements(pdb_path: str) -> List[str]:
         return [f"unreadable: {e}"]
 
     fixes = element_corrections(lines)
-    return sorted({
-        f"{lines[i][12:16].strip().upper()}:{col}!={implied}"
-        for i, (col, implied) in fixes.items()
-    })
+    return sorted(
+        {
+            f"{lines[i][12:16].strip().upper()}:{col}!={implied}"
+            for i, (col, implied) in fixes.items()
+        }
+    )
 
 
 # --------------------------------------------------
@@ -248,13 +262,17 @@ def write_element_corrected(src: str, dst: str) -> List[str]:
             if i in fixes:
                 col, implied = fixes[i]
                 line = line[:76] + implied.ljust(2) + line[78:]
-                fixed.append(f"{line[12:16].strip().upper()}:{col}->{implied}")
+                fixed.append(
+                    f"{line[12:16].strip().upper()}:{col}->{implied}"
+                )
             out.write(line)
     return fixed
 
 
 # --------------------------------------------------
-def best_comparison(declared: str, candidates: Sequence[str]) -> Optional[dict]:
+def best_comparison(
+    declared: str, candidates: Sequence[str]
+) -> Optional[dict]:
     """Compare one declared SMILES against every inferred candidate and
     return the closest result. A bundle can infer several ligands and only
     one of them is the right partner for this declared entry, so the best
@@ -353,7 +371,8 @@ def check(
         if result["fragment_artifact"]:
             verdicts.append(FLAG)
             notes.append(
-                f"ligand[{num}] " + (", ".join(result["differences"]) or "fragmented")
+                f"ligand[{num}] "
+                + (", ".join(result["differences"]) or "fragmented")
             )
             continue
 

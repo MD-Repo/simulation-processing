@@ -14,7 +14,9 @@ import sys
 
 import pytest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(
+    0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+)
 
 pytest.importorskip("MDAnalysis")
 
@@ -53,13 +55,28 @@ def numbered_dcd(n: int, frames: int) -> bytes:
 def ten_atom_psf() -> str:
     """A CHARMM topology of ten alanine carbons and no coordinates."""
 
-    lines = ["PSF", "", "       1 !NTITLE", " REMARKS ten", "", "      10 !NATOM"]
+    lines = [
+        "PSF",
+        "",
+        "       1 !NTITLE",
+        " REMARKS ten",
+        "",
+        "      10 !NATOM",
+    ]
     for i in range(1, 11):
         lines.append(
             "%8d A        1        ALA      C%-3d     CT1    0.000000       12.0110           0"
             % (i, i)
         )
-    lines += ["", "       0 !NBOND: bonds", "", "", "       0 !NTHETA: angles", "", ""]
+    lines += [
+        "",
+        "       0 !NBOND: bonds",
+        "",
+        "",
+        "       0 !NTHETA: angles",
+        "",
+        "",
+    ]
     return "\n".join(lines) + "\n"
 
 
@@ -84,7 +101,9 @@ def dipeptide_in_water(elements: bool = True) -> str:
             atoms.append(("ATOM", name, "ALA", "A", r, x0 + dx, 0.0, 0.0))
     for r in (3, 4):
         for name, dx in (("OH2", 0.0), ("H1", 0.6), ("H2", -0.6)):
-            atoms.append(("HETATM", name, "TIP3", "W", r, 20.0 + dx, r * 3.0, 0.0))
+            atoms.append(
+                ("HETATM", name, "TIP3", "W", r, 20.0 + dx, r * 3.0, 0.0)
+            )
     lines = []
     for i, (rec, name, res, chain, resid, x, y, z) in enumerate(atoms, 1):
         el = ("%2s" % name[0]) if elements else "  "
@@ -112,25 +131,41 @@ def element_columns(pdb):
 
 
 # --------------------------------------------------
-def test_a_structure_is_written_from_the_topology_and_the_first_frame(tmp_path):
-    psf, dcd, out = tmp_path / "run.psf", tmp_path / "run.dcd", tmp_path / "sys.pdb"
+def test_a_structure_is_written_from_the_topology_and_the_first_frame(
+    tmp_path,
+):
+    psf, dcd, out = (
+        tmp_path / "run.psf",
+        tmp_path / "run.dcd",
+        tmp_path / "sys.pdb",
+    )
     psf.write_text(ten_atom_psf())
     dcd.write_bytes(numbered_dcd(10, 3))
 
     report = ffs.write(str(psf), str(dcd), str(out))
 
     assert report.atoms == 10
-    assert report.elements == {"from": str(psf), "repartitioned": 0, "ions": 0}
+    assert report.elements == {
+        "from": str(psf),
+        "repartitioned": 0,
+        "ions": 0,
+    }
     assert pe.pdb_atom_count(str(out)) == 10
     import MDAnalysis as mda
 
     u = mda.Universe(str(out))
     assert (u.atoms.positions == 1.0).all(), "the first frame's coordinates"
-    assert element_columns(out) == [" C"] * 10, "elements from the .psf's masses"
+    assert (
+        element_columns(out) == [" C"] * 10
+    ), "elements from the .psf's masses"
 
 
 def test_first_frame_command_reports_json(tmp_path):
-    psf, dcd, out = tmp_path / "run.psf", tmp_path / "run.dcd", tmp_path / "sys.pdb"
+    psf, dcd, out = (
+        tmp_path / "run.psf",
+        tmp_path / "run.dcd",
+        tmp_path / "sys.pdb",
+    )
     psf.write_text(ten_atom_psf())
     dcd.write_bytes(numbered_dcd(10, 3))
 
@@ -171,19 +206,31 @@ def test_a_chamber_parm7_is_read_through_parmed(tmp_path):
 
 def test_an_amber_topology_is_not_taken_for_a_chamber_one(tmp_path):
     top = tmp_path / "plain.parm7"
-    top.write_text("%VERSION  VERSION_STAMP = V0001.000\n%FLAG TITLE\n%FORMAT(20a4)\n")
+    top.write_text(
+        "%VERSION  VERSION_STAMP = V0001.000\n%FLAG TITLE\n%FORMAT(20a4)\n"
+    )
 
     assert not ffs.is_chamber(str(top))
     assert not ffs.is_chamber(str(tmp_path / "missing.parm7"))
 
 
 def test_first_frame_command_fails_on_a_mismatched_trajectory(tmp_path):
-    psf, dcd, out = tmp_path / "run.psf", tmp_path / "run.dcd", tmp_path / "sys.pdb"
+    psf, dcd, out = (
+        tmp_path / "run.psf",
+        tmp_path / "run.dcd",
+        tmp_path / "sys.pdb",
+    )
     psf.write_text(ten_atom_psf())
     dcd.write_bytes(numbered_dcd(7, 3))
 
     p = run(
-        FIRST_FRAME, "--topology", str(psf), "--trajectory", str(dcd), "--out", str(out)
+        FIRST_FRAME,
+        "--topology",
+        str(psf),
+        "--trajectory",
+        str(dcd),
+        "--out",
+        str(out),
     )
 
     assert p.returncode == 1
@@ -191,11 +238,17 @@ def test_first_frame_command_fails_on_a_mismatched_trajectory(tmp_path):
     assert not out.exists(), "nothing is left behind"
 
 
-def test_a_check_that_fails_leaves_an_existing_output_as_it_was(tmp_path, monkeypatch):
+def test_a_check_that_fails_leaves_an_existing_output_as_it_was(
+    tmp_path, monkeypatch
+):
     """The PDB is written and checked beside --out and moved onto it only
     when every check passes, so a check that fails after the write cannot
     take a file that was there before the run."""
-    psf, dcd, out = tmp_path / "run.psf", tmp_path / "run.dcd", tmp_path / "sys.pdb"
+    psf, dcd, out = (
+        tmp_path / "run.psf",
+        tmp_path / "run.dcd",
+        tmp_path / "sys.pdb",
+    )
     psf.write_text(ten_atom_psf())
     dcd.write_bytes(numbered_dcd(10, 3))
     out.write_text("previous")
@@ -237,11 +290,33 @@ def test_a_subset_matched_to_the_released_topology_of_its_atoms(tmp_path):
     the selection is compared with it name by name, and where the structure
     had no elements the .psf's masses give them."""
 
-    pdb, psf, out = tmp_path / "sys.pdb", tmp_path / "prot.psf", tmp_path / "sub.pdb"
+    pdb, psf, out = (
+        tmp_path / "sys.pdb",
+        tmp_path / "prot.psf",
+        tmp_path / "sub.pdb",
+    )
     pdb.write_text(dipeptide_in_water(elements=False))
-    lines = ["PSF", "", "       1 !NTITLE", " REMARKS prot", "", "      20 !NATOM"]
+    lines = [
+        "PSF",
+        "",
+        "       1 !NTITLE",
+        " REMARKS prot",
+        "",
+        "      20 !NATOM",
+    ]
     names = ["N", "CA", "C", "O", "CB", "H", "HA", "HB1", "HB2", "HB3"]
-    masses = [14.007, 12.011, 12.011, 15.999, 12.011, 1.008, 1.008, 1.008, 1.008, 1.008]
+    masses = [
+        14.007,
+        12.011,
+        12.011,
+        15.999,
+        12.011,
+        1.008,
+        1.008,
+        1.008,
+        1.008,
+        1.008,
+    ]
     k = 0
     for r in (1, 2):
         for name, m in zip(names, masses):
@@ -256,14 +331,31 @@ def test_a_subset_matched_to_the_released_topology_of_its_atoms(tmp_path):
     report = ss.subset(str(pdb), str(psf), "protein", str(out))
 
     assert report.released and report.mismatches == 0
-    assert report.elements == {"from": str(psf), "repartitioned": 0, "ions": 0}
+    assert report.elements == {
+        "from": str(psf),
+        "repartitioned": 0,
+        "ions": 0,
+    }
     assert element_columns(out)[:6] == [" N", " C", " C", " O", " C", " H"]
 
 
-def test_a_subset_that_differs_from_the_released_topology_is_reported(tmp_path):
-    pdb, psf, out = tmp_path / "sys.pdb", tmp_path / "prot.psf", tmp_path / "sub.pdb"
+def test_a_subset_that_differs_from_the_released_topology_is_reported(
+    tmp_path,
+):
+    pdb, psf, out = (
+        tmp_path / "sys.pdb",
+        tmp_path / "prot.psf",
+        tmp_path / "sub.pdb",
+    )
     pdb.write_text(dipeptide_in_water())
-    lines = ["PSF", "", "       1 !NTITLE", " REMARKS prot", "", "      20 !NATOM"]
+    lines = [
+        "PSF",
+        "",
+        "       1 !NTITLE",
+        " REMARKS prot",
+        "",
+        "      20 !NATOM",
+    ]
     for k in range(1, 21):
         lines.append(
             "%8d A        1        GLY      X%-7d CT1    0.000000       12.0110           0"
@@ -275,8 +367,12 @@ def test_a_subset_that_differs_from_the_released_topology_is_reported(tmp_path):
     report = ss.subset(str(pdb), str(psf), "protein", str(out))
 
     assert report.released and report.mismatches == 20
-    assert report.examples[0].startswith("atom 1: selected N ALA1, released X1 GLY1")
-    assert report.elements is None, "mismatched atoms are not given the .psf's elements"
+    assert report.examples[0].startswith(
+        "atom 1: selected N ALA1, released X1 GLY1"
+    )
+    assert (
+        report.elements is None
+    ), "mismatched atoms are not given the .psf's elements"
 
 
 def test_an_empty_selection_is_an_error(tmp_path):
@@ -286,7 +382,9 @@ def test_an_empty_selection_is_an_error(tmp_path):
         ss.subset(str(pdb), None, "resname XXX", str(out))
 
 
-def test_subset_command_reports_json_and_removes_its_output_on_failure(tmp_path):
+def test_subset_command_reports_json_and_removes_its_output_on_failure(
+    tmp_path,
+):
     pdb, out = tmp_path / "sys.pdb", tmp_path / "sub.pdb"
     pdb.write_text(dipeptide_in_water())
 
@@ -320,7 +418,13 @@ def test_subset_command_reports_json_and_removes_its_output_on_failure(tmp_path)
     assert "holds no atoms" in p.stderr.strip().splitlines()[-1]
     assert not fresh.exists()
     p = run(
-        SUBSET, "--structure", str(pdb), "--selection", "resname XXX", "--out", str(out)
+        SUBSET,
+        "--structure",
+        str(pdb),
+        "--selection",
+        "resname XXX",
+        "--out",
+        str(out),
     )
     assert p.returncode == 1
     assert (
@@ -328,7 +432,9 @@ def test_subset_command_reports_json_and_removes_its_output_on_failure(tmp_path)
     ), "a file that was there before the run is not the run's to remove"
 
 
-def test_a_tpr_structure_beside_a_top_is_still_its_own_topology(tmp_path, monkeypatch):
+def test_a_tpr_structure_beside_a_top_is_still_its_own_topology(
+    tmp_path, monkeypatch
+):
     """A .top reads only with its includes, so the .tpr stands in for it:
     the atoms' places are known and the report says which file served."""
     import MDAnalysis as mda
@@ -357,7 +463,11 @@ def test_a_tpr_structure_beside_a_top_is_still_its_own_topology(tmp_path, monkey
         str(tmp_path / "o.pdb"),
     )
 
-    assert calls == [(str(tmp_path / "run.tpr"),)], "the .tpr is read, the .top is not"
+    assert calls == [
+        (str(tmp_path / "run.tpr"),)
+    ], "the .tpr is read, the .top is not"
     assert (
-        r.from_topology and r.released and r.topology_used == str(tmp_path / "run.tpr")
+        r.from_topology
+        and r.released
+        and r.topology_used == str(tmp_path / "run.tpr")
     )
