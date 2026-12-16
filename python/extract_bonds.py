@@ -10,6 +10,15 @@ or are guessed from full.pdb's distances when it has none. Output: one line
 per bond, two 1-based atom serials in full.pdb's order, and a JSON summary
 saying where they came from.
 
+In place of full.pdb, the atoms can come from the per-atom table
+(full.atoms.tsv, atom_table.py) and the coordinates and box from frame 1 of
+full.xtc (--atoms and --xtc; mdrepo-rs#141): the same atoms in the same
+order, without what a PDB loses (names past four characters, residue
+numbers past 9,999, a wrong element column). mdr-process passes these when
+the tables agree with the PDBs. Residues are then the table's
+residue_index, and elements the table's, guessed from the name only when
+blank.
+
 Sources, best first. A source that cannot be read or does not map falls
 through to the next one, with a warning, never to failure:
 
@@ -126,7 +135,9 @@ LONG_BOND = 2.2
 class Args(NamedTuple):
     """Command-line arguments"""
 
-    pdb: str
+    pdb: Optional[str]
+    atoms: Optional[str]
+    xtc: Optional[str]
     topology: List[str]
     out: str
     summary: str
@@ -172,6 +183,9 @@ class Result:
     guess_extra: Optional[int] = None
     long_bonds: int = 0
     warnings: List[str] = field(default_factory=list)
+    # where the atoms and coordinates came from: "full.pdb", or
+    # "full.atoms.tsv + full.xtc"
+    atoms_from: str = ""
 
 
 # --------------------------------------------------
@@ -183,8 +197,20 @@ def get_args() -> Args:
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
 
+    parser.add_argument("-p", "--pdb", help="full.pdb", metavar="FILE")
+
     parser.add_argument(
-        "-p", "--pdb", help="full.pdb", metavar="FILE", required=True
+        "-a",
+        "--atoms",
+        help="full.atoms.tsv, in place of --pdb (with --xtc)",
+        metavar="FILE",
+    )
+
+    parser.add_argument(
+        "-x",
+        "--xtc",
+        help="full.xtc: frame 1's coordinates and box (with --atoms)",
+        metavar="FILE",
     )
 
     parser.add_argument(
@@ -215,11 +241,19 @@ def get_args() -> Args:
 
     args = parser.parse_args()
 
-    if not os.path.isfile(args.pdb):
-        parser.error(f'No such file "{args.pdb}"')
+    tables = args.atoms is not None or args.xtc is not None
+    if tables == (args.pdb is not None):
+        parser.error("give --pdb, or --atoms and --xtc")
+    if tables and (args.atoms is None or args.xtc is None):
+        parser.error("--atoms and --xtc go together")
+    for path in (args.pdb, args.atoms, args.xtc):
+        if path is not None and not os.path.isfile(path):
+            parser.error(f'No such file "{path}"')
 
     return Args(
         pdb=args.pdb,
+        atoms=args.atoms,
+        xtc=args.xtc,
         topology=args.topology,
         out=args.out,
         summary=args.summary,
@@ -233,9 +267,13 @@ def main() -> None:
     args = get_args()
 
     try:
-        result = extract(args.pdb, args.topology)
+        if args.pdb is not None:
+            result = extract(args.pdb, args.topology)
+        else:
+            result = extract_tables(args.atoms, args.xtc, args.topology)
     except Exception as err:
-        sys.exit(f"Cannot get bonds for {os.path.basename(args.pdb)}: {err}")
+        what = args.pdb if args.pdb is not None else args.atoms
+        sys.exit(f"Cannot get bonds for {os.path.basename(what)}: {err}")
 
     with open(args.out, "wt") as fh:
         for i, j in result.bonds:
@@ -260,6 +298,7 @@ def summary(result: Result) -> dict:
     return {
         "source": result.source,
         "source_file": result.source_file,
+        "atoms_from": result.atoms_from,
         "num_atoms": result.num_atoms,
         "num_bonds": len(result.bonds),
         "dropped_topology_residues": result.dropped,
@@ -277,6 +316,36 @@ def extract(pdb_path: str, candidates: List[str]) -> Result:
     atoms, residues, box = read_pdb(pdb_path)
     if not atoms:
         raise ValueError("no ATOM/HETATM records")
+    name = os.path.basename(pdb_path)
+    return extract_from(atoms, residues, box, name, name, candidates)
+
+
+# --------------------------------------------------
+def extract_tables(
+    atoms_path: str, xtc_path: str, candidates: List[str]
+) -> Result:
+    """Bonds for the atoms of an atom table, at frame 1 of the .xtc, from
+    the best source that maps"""
+
+    atoms, residues, box = read_table_atoms(atoms_path, xtc_path)
+    if not atoms:
+        raise ValueError(f"{os.path.basename(atoms_path)} has no atoms")
+    a, x = os.path.basename(atoms_path), os.path.basename(xtc_path)
+    return extract_from(atoms, residues, box, f"{a} + {x}", x, candidates)
+
+
+# --------------------------------------------------
+def extract_from(
+    atoms: List[PdbAtom],
+    residues: List[Residue],
+    box: Optional[np.ndarray],
+    atoms_from: str,
+    coords_name: str,
+    candidates: List[str],
+) -> Result:
+    """Bonds for `atoms` from the best source that maps. `atoms_from` says
+    where they came from (the summary); `coords_name` names the file of
+    their coordinates (a long-bond warning)."""
 
     guessed = guess_bonds(atoms, residues, box)
     notes: List[str] = []
@@ -307,6 +376,7 @@ def extract(pdb_path: str, candidates: List[str]) -> Result:
             guess_extra=len(guessed - bonds),
             long_bonds=count_long(bonds, atoms, box),
             warnings=notes,
+            atoms_from=atoms_from,
         )
         disagree = result.guess_missing + result.guess_extra
         if disagree > max(3, len(bonds) // 1000):
@@ -318,7 +388,7 @@ def extract(pdb_path: str, candidates: List[str]) -> Result:
         if result.long_bonds:
             result.warnings.append(
                 f"{result.long_bonds} bonds from {name} are longer than "
-                f"{LONG_BOND} A in {os.path.basename(pdb_path)}"
+                f"{LONG_BOND} A in {coords_name}"
             )
         return result
 
@@ -329,6 +399,7 @@ def extract(pdb_path: str, candidates: List[str]) -> Result:
         bonds=sorted(guessed),
         num_atoms=len(atoms),
         warnings=notes,
+        atoms_from=atoms_from,
     )
 
 
@@ -421,6 +492,56 @@ def read_pdb(
     # A box of 1 A cubed is CRYST1's "no box"
     if box is not None and (box[:3] <= 1.0).any():
         box = None
+    return atoms, residues, box
+
+
+# --------------------------------------------------
+def read_table_atoms(
+    atoms_path: str, xtc_path: str
+) -> Tuple[List[PdbAtom], List[Residue], Optional[np.ndarray]]:
+    """Atoms, residues (a change of residue_index starts one) and frame
+    1's box, if any, from an atom table and its .xtc. The table's element,
+    upper case; a blank one guessed from the name, as for a PDB."""
+
+    from atom_table import read_table
+    from MDAnalysis.coordinates.XTC import XTCReader
+
+    table = read_table(atoms_path)
+    reader = XTCReader(xtc_path)
+    try:
+        if reader.n_atoms != len(table.rows):
+            raise ValueError(
+                f"{os.path.basename(xtc_path)} has {reader.n_atoms} atoms, "
+                f"{os.path.basename(atoms_path)} {len(table.rows)}"
+            )
+        ts = reader[0]
+        xyz = ts.positions.astype(float)
+        dims = ts.dimensions
+    finally:
+        reader.close()
+
+    atoms: List[PdbAtom] = []
+    residues: List[Residue] = []
+    prev = None
+    for i, row in enumerate(table.rows):
+        if row.residue_index != prev:
+            residues.append(Residue(row.resname))
+            prev = row.residue_index
+        residues[-1].atoms.append((i, row.name))
+        atoms.append(
+            PdbAtom(
+                name=row.name,
+                resname=row.resname,
+                element=element_of(row.element, row.name),
+                xyz=(float(xyz[i][0]), float(xyz[i][1]), float(xyz[i][2])),
+            )
+        )
+    box = None
+    if dims is not None:
+        box = np.array(dims, dtype=np.float32)
+        # no box (zeros), or one as small as CRYST1's "no box"
+        if (box[:3] <= 1.0).any():
+            box = None
     return atoms, residues, box
 
 
