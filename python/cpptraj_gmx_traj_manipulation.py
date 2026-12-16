@@ -367,6 +367,12 @@ def main():
         sys.exit(f"Cannot use the structure file {args.coord}: {e}")
     trajectory_file = args.traj
     tpr_file = args.tpr
+    # A .tpr given as the topology is the .tpr: mdr-process passes the
+    # submitted topology as --top and never --tpr, so without this a
+    # .tpr upload got no atom tables (mdrepo-rs#141) and was never matched
+    # to a water-free trajectory (#79)
+    if not tpr_file and topology_file and topology_file.lower().endswith(".tpr"):
+        tpr_file = topology_file
 
     if fmt == "gromacs":
         verbose("Detected GROMACS files. Running GROMACS workflow...")

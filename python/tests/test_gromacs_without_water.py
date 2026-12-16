@@ -183,14 +183,20 @@ def lig_bonds(path):
     return out
 
 
-def process(tmp_path, layout, keep=None, move=None, use_tpr=False):
+def process(
+    tmp_path, layout, keep=None, move=None, use_tpr=False, tpr_as_top=False
+):
     """Build `layout`, write a trajectory of `keep` (default: everything
-    but water), run the script. Returns (result, atoms, outdir)."""
+    but water), run the script. Returns (result, atoms, outdir).
+    `use_tpr`: a .tpr as --top and --tpr; `tpr_as_top`: as --top only,
+    the way mdr-process passes a submitted .tpr topology."""
     atoms = build(tmp_path, layout)
     keep = not_water(atoms) if keep is None else keep
     traj = write_traj(tmp_path / "traj.xtc", atoms, set(keep), move=move)
     args = ["--traj", traj, "--outdir", "out"]
-    if use_tpr:
+    if tpr_as_top:
+        args = ["--top", grompp(tmp_path)] + args
+    elif use_tpr:
         tpr = grompp(tmp_path)
         args = ["--top", tpr, "--tpr", tpr] + args
     else:
@@ -321,6 +327,59 @@ def test_with_a_submitted_tpr(tmp_path):
     )
     assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-3000:]
     assert pdb_atoms(out / "full.pdb") == names(atoms, not_water(atoms))
+
+
+def table_rows(path):
+    """(name, resname) per row of an atom table"""
+    import atom_table
+
+    return [
+        (r.name, r.resname) for r in atom_table.read_table(str(path)).rows
+    ]
+
+
+@needs_gmx
+def test_a_tpr_given_only_as_the_topology_is_matched(tmp_path):
+    """mdr-process passes a submitted .tpr as --top and never --tpr. It
+    is still matched to a trajectory saved without water (it failed:
+    "The trajectory has N atoms and the .tpr M"), and the atom tables
+    are written (there were none, mdrepo-rs#141)"""
+    r, atoms, out = process(
+        tmp_path, ["SOL", "LIG", "NA", "CL", "SOL"], tpr_as_top=True
+    )
+    assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-3000:]
+    assert os.path.exists(out / "trajectory_atoms.tpr")
+    assert "holds" in r.stdout
+    kept = names(atoms, not_water(atoms))
+    assert pdb_atoms(out / "full.pdb") == kept
+    assert "Wrote full.atoms.tsv" in r.stdout
+    assert table_rows(out / "full.atoms.tsv") == kept
+    assert os.path.exists(out / "minimal.atoms.tsv")
+
+
+@needs_gmx
+def test_a_tpr_topology_with_every_atom_writes_the_tables(tmp_path):
+    layout = ["LIG", "NA", "CL", "SOL"]
+    atoms = build(tmp_path, layout)
+    r, atoms, out = process(
+        tmp_path, layout, keep=list(range(len(atoms))), tpr_as_top=True
+    )
+    assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-3000:]
+    assert not os.path.exists(out / "trajectory_atoms.tpr")
+    assert "holds" not in r.stdout
+    assert len(table_rows(out / "full.atoms.tsv")) == len(atoms)
+    assert "differ" not in r.stdout
+
+
+@needs_gmx
+def test_a_top_upload_gets_its_tables_from_the_tpr_grompp_makes(tmp_path):
+    """Unchanged by the .tpr-as-topology rule: a .top + .gro upload is
+    matched and tabled through the .tpr grompp makes from them"""
+    r, atoms, out = process(tmp_path, ["LIG", "NA", "CL", "SOL"])
+    assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-3000:]
+    kept = names(atoms, not_water(atoms))
+    assert pdb_atoms(out / "full.pdb") == kept
+    assert table_rows(out / "full.atoms.tsv") == kept
 
 
 @needs_gmx
