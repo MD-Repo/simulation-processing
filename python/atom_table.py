@@ -659,3 +659,55 @@ def write_tables(
         pdb = os.path.join(outdir, f"{prefix}.pdb")
         found[prefix] = differences(out, pdb) if os.path.isfile(pdb) else []
     return found
+
+
+# --------------------------------------------------
+def universe(xtc: str, table: Optional[str] = None):
+    """An MDAnalysis Universe of `xtc` without a structure file (#141 part 3)
+
+    With `table` (a full/minimal.atoms.tsv), its atoms carry the table's
+    names, residue names and numbers, chains and segments, so selections
+    such as "protein and name CA" work as they do on the PDB; without it,
+    only the xtc's atom count, for code that needs nothing but coordinates.
+    Raises ValueError when the table's atom count is not the xtc's.
+    """
+    import MDAnalysis as mda
+    from MDAnalysis.coordinates.XTC import XTCReader
+
+    with XTCReader(xtc) as reader:
+        n_atoms = reader.n_atoms
+    if table is None:
+        u = mda.Universe.empty(n_atoms, trajectory=True)
+    else:
+        rows = read_table(table).rows
+        if len(rows) != n_atoms:
+            raise ValueError(
+                f"{table} has {len(rows)} atoms and {xtc} {n_atoms}"
+            )
+        residues = sorted({r.residue_index for r in rows})
+        index = {r: i for i, r in enumerate(residues)}
+        first = {}
+        for r in rows:
+            first.setdefault(r.residue_index, r)
+        segids = sorted({r.segid or r.chain for r in rows})
+        seg_of = {s: i for i, s in enumerate(segids)}
+        u = mda.Universe.empty(
+            n_atoms,
+            n_residues=len(residues),
+            n_segments=len(segids),
+            atom_resindex=[index[r.residue_index] for r in rows],
+            residue_segindex=[
+                seg_of[first[r].segid or first[r].chain] for r in residues
+            ],
+            trajectory=True,
+        )
+        u.add_TopologyAttr("names", [r.name for r in rows])
+        u.add_TopologyAttr("resnames", [first[r].resname for r in residues])
+        u.add_TopologyAttr("resids", [first[r].resnum for r in residues])
+        u.add_TopologyAttr("icodes", [first[r].icode for r in residues])
+        u.add_TopologyAttr("chainIDs", [r.chain for r in rows])
+        u.add_TopologyAttr("segids", segids)
+        u.add_TopologyAttr("elements", [r.element for r in rows])
+        u.add_TopologyAttr("masses", [r.mass for r in rows])
+    u.load_new(xtc)
+    return u
