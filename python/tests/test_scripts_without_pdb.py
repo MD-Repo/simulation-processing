@@ -219,3 +219,51 @@ def test_sampling_a_missing_trajectory_still_fails_clearly(tmp_path):
     )
     assert r.returncode != 0
     assert not (tmp_path / "s.xtc").exists()
+
+
+# --- RMSF stored whole, with residues (mdrepo-rs#169) -------------------------
+def test_rmsf_is_not_thinned(tmp_path):
+    """2,500 residues used to be cut to 1,250; now every one is kept. RMSD
+    is still decimated, which only matters past 1,000 frames."""
+    # CA only: four atoms a residue would put the fixture's x past the
+    # PDB writer's 9999.999 limit
+    recs = [("CA", "ALA", i, "C") for i in range(1, 2501)]
+    table, _, xtc = system(tmp_path, recs, frames=3)
+    out = tmp_path / "o.json"
+    r = run(RMSD, "-a", table, "-t", xtc, "-o", str(out))
+    assert r.returncode == 0, r.stderr
+    vals = json.loads(out.read_text())
+    assert len(vals["rmsf"]) == 2500
+    assert vals["rmsf_residues"]["numbers"] == list(range(1, 2501))
+    assert len(vals["rmsd"]) == 3
+
+
+def test_residues_for_two_chains_and_an_insertion_code(tmp_path):
+    """Chains and insertion codes come through, from a table and a PDB"""
+    recs = [("CA", "ALA", 1, "C", "", "A"), ("CA", "GLY", 1, "C", "A", "A"),
+            ("CA", "SER", 2, "C", "", "A"), ("CA", "ALA", 1, "C", "", "B"),
+            ("CA", "LYS", 2, "C", "", "B")]  # fmt: skip
+    table, pdb, xtc = system(tmp_path, recs)
+    for how in (["-a", table], ["-s", pdb]):
+        out = tmp_path / "o.json"
+        r = run(RMSD, *how, "-t", xtc, "-o", str(out))
+        assert r.returncode == 0, r.stderr
+        vals = json.loads(out.read_text())
+        assert vals["rmsf_residues"] == {
+            "chains": ["A", "A", "A", "B", "B"],
+            "numbers": [1, 1, 2, 1, 2],
+            "insertion_codes": ["", "A", "", "", ""],
+            "names": ["ALA", "GLY", "SER", "ALA", "LYS"],
+        }, how
+        assert len(vals["rmsf"]) == 5
+
+
+def test_rmsf_and_its_residues_are_the_same_length(tmp_path):
+    table, _, xtc = system(tmp_path, protein(7) + [("NA", "NA", 9, "Na")])
+    out = tmp_path / "o.json"
+    r = run(RMSD, "-a", table, "-t", xtc, "-o", str(out))
+    assert r.returncode == 0, r.stderr
+    vals = json.loads(out.read_text())
+    n = len(vals["rmsf"])
+    assert n == 7
+    assert all(len(v) == n for v in vals["rmsf_residues"].values())
