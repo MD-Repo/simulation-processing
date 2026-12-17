@@ -390,3 +390,107 @@ def test_tighten_deadline_leaves_the_abort_grace_alone(no_alarm):
     signal.alarm(p.ABORT_GRACE)
     p.tighten_deadline(10)
     assert signal.alarm(0) == p.ABORT_GRACE
+
+
+# --------------------------------------------------
+# get_files(): which processed files go to the media host (mdrepo-rs#141)
+
+
+def _get_files(tmp_path, processed_names, original_names=()):
+    import json
+
+    meta = {
+        "simulation": {
+            "original_files": [
+                {"name": n, "md5_sum": GOOD_MD5, "size": 0}
+                for n in original_names
+            ],
+            "processed_files": [
+                {"name": n, "md5_sum": GOOD_MD5, "size": 0}
+                for n in processed_names
+            ],
+        }
+    }
+    args = p.Args(
+        file=io.StringIO(json.dumps(meta)),
+        simulation_id=1,
+        irods_env="",
+        server="staging",
+        data_dir=str(tmp_path),
+        file_types=["all"],
+        out_file=None,
+        remove_processed_dir=False,
+        threads=1,
+        transfer_threads=1,
+        readback_limit=0,
+        timeout=0,
+    )
+    return p.get_files(args)
+
+
+def _media_names(files):
+    return [os.path.basename(x) for x in files["media_files"]]
+
+
+def test_media_files_include_minimal_mmcif(tmp_path):
+    names = [
+        "full.pdb",
+        "full.mmcif",
+        "minimal.pdb",
+        "minimal.mmcif",
+        "sampled.xtc",
+        "thumbnail.png",
+        "full.xtc",
+    ]
+    files = _get_files(tmp_path, names)
+    assert sorted(_media_names(files)) == [
+        "minimal.mmcif",
+        "minimal.pdb",
+        "sampled.xtc",
+        "thumbnail.png",
+    ]
+
+
+def test_media_files_come_from_processed(tmp_path):
+    files = _get_files(tmp_path, ["minimal.mmcif"])
+    assert files["media_files"] == [
+        os.path.join(str(tmp_path), "processed", "minimal.mmcif")
+    ]
+    # still pushed to IRODS like every processed file, with its md5 kept
+    assert files["processed_files"] == files["media_files"]
+    assert files["meta"][files["media_files"][0]]["md5"] == GOOD_MD5
+
+
+def test_full_mmcif_is_not_a_media_file(tmp_path):
+    files = _get_files(tmp_path, ["full.mmcif", "full.pdb", "minimal.psf"])
+    assert files["media_files"] == []
+    assert len(files["processed_files"]) == 3
+
+
+def test_no_mmcif_still_pushes_the_pdb(tmp_path):
+    # A simulation with no mmCIF (the writer failed, or an old import):
+    # the media host gets what it always did
+    files = _get_files(
+        tmp_path, ["minimal.pdb", "sampled.xtc", "thumbnail.png"]
+    )
+    assert sorted(_media_names(files)) == [
+        "minimal.pdb",
+        "sampled.xtc",
+        "thumbnail.png",
+    ]
+
+
+def test_an_original_mmcif_is_not_a_media_file(tmp_path):
+    # A submitted structure named minimal.mmcif is an original, not ours
+    files = _get_files(tmp_path, [], original_names=["minimal.mmcif"])
+    assert files["media_files"] == []
+    assert len(files["original_files"]) == 1
+
+
+def test_media_file_names():
+    assert p.MEDIA_FILES == (
+        "thumbnail.png",
+        "minimal.pdb",
+        "minimal.mmcif",
+        "sampled.xtc",
+    )

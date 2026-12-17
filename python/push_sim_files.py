@@ -825,6 +825,12 @@ def put_file(
             raise RuntimeError("aborted during the retry backoff")
 
 
+# The processed files the web viewer and the site read from the media host.
+# minimal.mmcif is the viewer's structure when present (mdrepo-rs#141,
+# elm-mdrepo#84); minimal.pdb stays as its fallback and a download.
+MEDIA_FILES = ("thumbnail.png", "minimal.pdb", "minimal.mmcif", "sampled.xtc")
+
+
 # --------------------------------------------------
 def get_files(args: Args) -> Dict[str, List[str]]:
     """Find local files"""
@@ -860,7 +866,7 @@ def get_files(args: Args) -> Dict[str, List[str]]:
             "size": file["size"],
         }
 
-        if file["name"] in ["thumbnail.png", "minimal.pdb", "sampled.xtc"]:
+        if file["name"] in MEDIA_FILES:
             files["media_files"].append(local_path)
 
     return files
