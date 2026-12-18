@@ -18,6 +18,7 @@ import shutil
 import struct
 import warnings
 import subprocess
+import numpy as np
 import parmed as pmd
 import atom_table
 import submitted_mmcif
@@ -1349,7 +1350,14 @@ def pdb_coordinates(path):
 
 def read_coordinates(path):
     """(coordinates, box) of a coordinate file: a PDB by column
-    (pdb_coordinates), anything else (mmCIF, crd, rst7) through ParmEd."""
+    (pdb_coordinates), anything else (mmCIF, crd, rst7) through ParmEd.
+
+    The coordinates are one (atoms, 3) array. ParmEd gives a structure
+    (mmCIF, gro) as (atoms, 3) but a coordinate file (CHARMM .crd/.cor,
+    AMBER .rst7/.ncrst) as (frames, atoms, 3), one frame; taken whole, its
+    length was the frame count, 1, never the atom count, so the NAMD path
+    set no coordinates and wrote no full.gro (MDR00022148, a .psf + .cor,
+    since a58c03d)."""
 
     if is_pdb(path):
         return pdb_coordinates(path)
@@ -1357,6 +1365,15 @@ def read_coordinates(path):
     xyz = getattr(f, "coordinates", None)
     if xyz is None:
         raise ValueError(f"{os.path.basename(path)} has no coordinates")
+    xyz = np.asarray(xyz, dtype=float)
+    if xyz.ndim == 3:
+        if xyz.shape[0] < 1:
+            raise ValueError(f"{os.path.basename(path)} has no frames")
+        xyz = xyz[0]
+    if xyz.ndim != 2 or xyz.shape[1] != 3:
+        raise ValueError(
+            f"{os.path.basename(path)}: coordinates of shape {xyz.shape}"
+        )
     return xyz, getattr(f, "box", None)
 
 

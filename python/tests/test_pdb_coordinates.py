@@ -304,6 +304,127 @@ def test_read_coordinates_reads_an_mmcif_with_parmed():
     assert close(xyz.tolist(), pdb_xyz, 1e-3)
 
 
+# --- read_coordinates: one frame from a coordinate file (MDR00022148) -----------
+# ParmEd gives a CHARMM .crd/.cor and an AMBER .rst7/.ncrst as (1, atoms, 3);
+# the NAMD path took len() of that, 1, for the atom count, and wrote no gro.
+COR = os.path.join(HERE, "inputs", "cor")
+
+
+def ca_as(tmp_path, name, fmt):
+    """ca.psf with ca.pdb's coordinates and a box, saved as `fmt`"""
+    s = pmd.load_file(os.path.join(NOBOX, "ca.psf"))
+    s.coordinates = pmd.load_file(os.path.join(MM, "ca.pdb")).coordinates
+    s.box = [30, 30, 30, 90, 90, 90]
+    path = str(tmp_path / name)
+    s.save(path, format=fmt)
+    return path
+
+
+@pytest.mark.parametrize(
+    "name, fmt",
+    [("ca.crd", "charmmcrd"), ("ca.rst7", "rst7"), ("ca.ncrst", "ncrst")],
+)
+def test_read_coordinates_takes_the_frame_of_a_coordinate_file(
+    tmp_path, name, fmt
+):
+    path = ca_as(tmp_path, name, fmt)
+    assert pmd.load_file(path).coordinates.shape == (1, 94, 3)
+    xyz, _ = c.read_coordinates(path)
+    assert xyz.shape == (94, 3)
+    want, _ = c.pdb_coordinates(os.path.join(MM, "ca.pdb"))
+    assert close(xyz.tolist(), want, 1e-3)
+
+
+def test_read_coordinates_keeps_a_structure_as_it_was(tmp_path):
+    for name, fmt in [("ca.gro", "gro"), ("ca.cif", "cif")]:
+        xyz, box = c.read_coordinates(ca_as(tmp_path, name, fmt))
+        assert xyz.shape == (94, 3), name
+        assert box is not None, name
+
+
+def test_read_coordinates_reads_mdr00022148s_cor():
+    """The real upload: 294 CA beads, a .cor with no box"""
+    xyz, box = c.read_coordinates(os.path.join(COR, "A6NDU8_ca.cor"))
+    assert xyz.shape == (294, 3)
+    assert close([xyz[0].tolist()], [[28.274, 15.486, -6.585]], 1e-6)
+    assert close([xyz[1].tolist()], [[29.208, 13.866, -9.978]], 1e-6)
+    assert box is None
+    assert len(pmd.load_file(os.path.join(COR, "A6NDU8_ca.psf")).atoms) == 294
+
+
+def test_read_coordinates_refuses_a_file_without_coordinates(tmp_path):
+    # a psf is a topology: ParmEd loads it, with no coordinates
+    with pytest.raises(ValueError, match="has no coordinates"):
+        c.read_coordinates(os.path.join(NOBOX, "ca.psf"))
+
+
+@needs_cpptraj
+@pytest.mark.parametrize(
+    "name, fmt", [("ca.crd", "charmmcrd"), ("ca.rst7", "rst7")]
+)
+def test_namd_path_writes_full_gro_from_a_coordinate_file(
+    tmp_path, name, fmt
+):
+    coord = ca_as(tmp_path, name, fmt)
+    r = run(
+        tmp_path,
+        "--top",
+        os.path.join(NOBOX, "ca.psf"),
+        "--traj",
+        os.path.join(NOBOX, "ca3.dcd"),
+        "--coord",
+        coord,
+        "--outdir",
+        str(tmp_path / "out"),
+    )
+    assert r.returncode == 0, r.stderr
+    out = r.stdout + r.stderr
+    assert "doesn't match topology" not in out
+    assert "Could not generate" not in out
+    for gro in ["full.gro", "minimal.gro"]:
+        assert (tmp_path / "out" / gro).is_file(), out
+    got, _ = gro_coords(tmp_path / "out" / "full.gro")
+    want, _ = c.pdb_coordinates(os.path.join(MM, "ca.pdb"))
+    assert close(got, want, 1e-2)
+
+
+@needs_cpptraj
+def test_namd_path_writes_full_gro_for_mdr00022148(tmp_path):
+    """The real .psf + .cor, with a two-frame DCD made from the .cor"""
+    import MDAnalysis as mda
+
+    u = mda.Universe(
+        os.path.join(COR, "A6NDU8_ca.psf"),
+        os.path.join(COR, "A6NDU8_ca.cor"),
+        format="CRD",
+    )
+    dcd = str(tmp_path / "two.dcd")
+    with mda.Writer(dcd, n_atoms=u.atoms.n_atoms) as w:
+        for _ in range(2):
+            w.write(u.atoms)
+    r = run(
+        tmp_path,
+        "--top",
+        os.path.join(COR, "A6NDU8_ca.psf"),
+        "--traj",
+        dcd,
+        "--coord",
+        os.path.join(COR, "A6NDU8_ca.cor"),
+        "--outdir",
+        str(tmp_path / "out"),
+    )
+    assert r.returncode == 0, r.stderr
+    out = r.stdout + r.stderr
+    assert "doesn't match topology" not in out
+    assert "Could not generate" not in out
+    gro = tmp_path / "out" / "full.gro"
+    assert gro.is_file(), out
+    assert (tmp_path / "out" / "minimal.gro").is_file(), out
+    got, _ = gro_coords(gro)
+    assert len(got) == 294
+    assert close([got[0]], [[28.274, 15.486, -6.585]], 1e-2)
+
+
 # --- end to end: the NAMD path writes full.gro for a wrapped PDB -----------------
 def run(cwd, *args):
     return subprocess.run(
