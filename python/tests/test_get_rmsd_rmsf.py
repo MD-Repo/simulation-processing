@@ -206,3 +206,84 @@ def test_a_coarse_grained_model_uses_every_atom(tmp_path):
     pdb = tmp_path / "minimal.pdb"
     pdb.write_text(_pdb([("A", "A", 1, "C"), ("A", "A", 2, "C")]))
     assert len(g.analysis_atoms(mda.Universe(str(pdb)))) == 2
+
+
+# --- residues_of (mdrepo-rs#169) ----------------------------------------------
+def test_each_rmsf_value_gets_its_residue(tmp_path):
+    """One entry per measured atom, in atom order, ions left out"""
+    import MDAnalysis as mda
+
+    pdb = tmp_path / "minimal.pdb"
+    records = []
+    for resid, res in ((5, "ALA"), (6, "GLY"), (7, "SER")):
+        records += [("N", res, resid, "N"), ("CA", res, resid, "C")]
+    records += [("CA", "CA", 8, "Ca")]
+    pdb.write_text(_pdb(records))
+
+    res = g.residues_of(g.analysis_atoms(mda.Universe(str(pdb))))
+    assert res == {
+        "chains": ["A", "A", "A"],
+        "numbers": [5, 6, 7],
+        "insertion_codes": ["", "", ""],
+        "names": ["ALA", "GLY", "SER"],
+    }
+
+
+def test_nucleic_residues_are_the_phosphorus_atoms(tmp_path):
+    import MDAnalysis as mda
+
+    pdb = tmp_path / "minimal.pdb"
+    records = []
+    for resid, res in enumerate(("DC", "DG"), start=1):
+        records += [("P", res, resid, "P"), ("C4'", res, resid, "C")]
+    pdb.write_text(_pdb(records))
+
+    res = g.residues_of(g.analysis_atoms(mda.Universe(str(pdb))))
+    assert res["numbers"] == [1, 2]
+    assert res["names"] == ["DC", "DG"]
+
+
+def test_a_coarse_grained_residue_repeats(tmp_path):
+    """Every atom is measured, so a residue's number repeats per bead"""
+    import MDAnalysis as mda
+
+    pdb = tmp_path / "minimal.pdb"
+    pdb.write_text(
+        _pdb(
+            [("BB", "B1", 1, "C"), ("SC", "B1", 1, "C"), ("BB", "B2", 2, "C")]
+        )
+    )
+
+    res = g.residues_of(g.analysis_atoms(mda.Universe(str(pdb))))
+    assert res["numbers"] == [1, 1, 2]
+    assert res["names"] == ["B1", "B1", "B2"]
+
+
+def test_no_chain_falls_back_to_segid_then_empty():
+    """A topology with no chainIDs uses segids; with neither, empty"""
+    import MDAnalysis as mda
+
+    u = mda.Universe.empty(2, n_residues=2, atom_resindex=[0, 1])
+    u.add_TopologyAttr("resids", [1, 2])
+    u.add_TopologyAttr("resnames", ["ALA", "GLY"])
+    assert g.residues_of(u.atoms)["chains"] == ["", ""]
+
+    u.add_TopologyAttr("segids", ["PROA"])
+    assert g.residues_of(u.atoms)["chains"] == ["PROA", "PROA"]
+
+    u.add_TopologyAttr("chainIDs", ["X", "X"])
+    assert g.residues_of(u.atoms)["chains"] == ["X", "X"]
+
+
+def test_an_empty_selection_gives_empty_lists():
+    import MDAnalysis as mda
+
+    u = mda.Universe.empty(1, n_residues=1, atom_resindex=[0])
+    u.add_TopologyAttr("resids", [1])
+    res = g.residues_of(u.atoms[[]])
+    assert res == {
+        "chains": [],
+        "numbers": [],
+        "insertion_codes": [],
+        "names": [],
+    }

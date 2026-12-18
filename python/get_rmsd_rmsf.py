@@ -79,7 +79,8 @@ def get_args() -> Args:
 
 # --------------------------------------------------
 def sample(vals: List[float]) -> List[float]:
-    """Decimate to ~1000 points, for storage and plotting"""
+    """Decimate to ~1000 points, for storage and plotting. RMSD only: RMSF
+    is one value per residue and is stored whole (mdrepo-rs#169)"""
 
     num = len(vals)
     sample_num = num // 1000
@@ -105,8 +106,9 @@ def check_ceiling(type_: str, max_allowed: float, vals: List[float]) -> None:
     `vals` must be the FULL vector, not a decimated one. sample() strides to
     ~1000 points, and taking the max after it meant the check only ever looked
     at one value in `num // 1000` -- so a narrow spike sitting off the stride
-    was never looked at. RMSF decimates on any protein over 1000 residues and
-    RMSD on any run over 1000 frames, which is a lot of the archive.
+    was never looked at. RMSD decimates on any run over 1000 frames, which is
+    a lot of the archive; RMSF did too, on any protein over 1000 residues,
+    until it was stored whole (mdrepo-rs#169).
 
     Ticket 2339 is what prompted this, though it is not an example of it: 20
     corrupt frames, 45001-45020 of 80,000, pinned at the XTC limit. RMSF is
@@ -167,6 +169,38 @@ def analysis_atoms(universe):
 
 
 # --------------------------------------------------
+def residues_of(atoms) -> dict:
+    """The residue each RMSF value belongs to, in the same order as the
+    values (one per atom of `atoms`), so the site can tie a point on the
+    RMSF chart to a residue in the 3D viewer (mdrepo-rs#169).
+
+    Four parallel lists: chain, residue number and insertion code as the
+    topology states them (what Mol* calls auth_asym_id, auth_seq_id and
+    pdbx_PDB_ins_code), and residue name. The chain is the atom's chainID,
+    else its segid, else empty. On a coarse-grained model every atom is
+    measured, so a residue can appear more than once.
+    """
+
+    n = len(atoms)
+
+    def text(attr: str) -> List[str]:
+        try:
+            vals = getattr(atoms, attr)
+        except (AttributeError, mda.exceptions.NoDataError):
+            return [""] * n
+        return [str(v).strip() for v in vals]
+
+    chains = text("chainIDs")
+    segids = text("segids")
+    return {
+        "chains": [c or s for c, s in zip(chains, segids)],
+        "numbers": [int(r) for r in atoms.resids],
+        "insertion_codes": text("icodes"),
+        "names": text("resnames"),
+    }
+
+
+# --------------------------------------------------
 def main() -> None:
     """Make a jazz noise here"""
 
@@ -177,16 +211,23 @@ def main() -> None:
         universe = mda.Universe(args.structure, args.trajectory)
     traj = analysis_atoms(universe)
 
-    # Check the ceilings against every value, and decimate only on the way
-    # into the JSON. See check_ceiling() for why that order matters.
+    # Check the ceilings against every value, and decimate RMSD only on the
+    # way into the JSON. See check_ceiling() for why that order matters.
+    # RMSF is not decimated: it is one value per residue, and each value is
+    # stored with its residue (mdrepo-rs#169).
     rmsd_full = rms.RMSD(traj).run().results["rmsd"].T[2].tolist()
     rmsf_full = rms.RMSF(traj).run().results["rmsf"].tolist()
 
     check_ceiling("RMSD", MAX_RMSD, rmsd_full)
     check_ceiling("RMSF", MAX_RMSF, rmsf_full)
 
-    out_fh = open(args.out_file, "wt")
-    json.dump({"rmsd": sample(rmsd_full), "rmsf": sample(rmsf_full)}, out_fh)
+    out = {
+        "rmsd": sample(rmsd_full),
+        "rmsf": rmsf_full,
+        "rmsf_residues": residues_of(traj),
+    }
+    with open(args.out_file, "wt") as out_fh:
+        json.dump(out, out_fh)
     print(f"Done, see '{args.out_file}'")
 
 
