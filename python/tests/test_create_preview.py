@@ -43,3 +43,230 @@ def test_no_offsets_cache_is_left_beside_the_trajectory(tmp_path):
     write_xtc(traj, [np.zeros((10, 3), dtype=np.float32)] * 3)
     create_preview.first_frame_xtc(str(traj))
     assert sorted(p.name for p in tmp_path.iterdir()) == ["sampled.xtc"]
+
+
+# -- the structure's format (mdrepo-rs#141) ---------------------------------
+
+import shutil  # noqa: E402
+import subprocess  # noqa: E402
+
+import pytest  # noqa: E402
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SCRIPT = os.path.join(HERE, "..", "create_preview.py")
+
+
+@pytest.mark.parametrize(
+    "path, expected",
+    [
+        ("minimal.pdb", "pdb"),
+        ("minimal.mmcif", "mmcif"),
+        ("x.cif", "mmcif"),
+        ("x.ent", "pdb"),
+        ("/a/b.c/MINIMAL.MMCIF", "mmcif"),
+        ("Minimal.Pdb", "pdb"),
+        ("./rel/dir.mmcif/minimal.pdb", "pdb"),
+    ],
+)
+def test_structure_format_by_extension(path, expected):
+    assert create_preview.structure_format(path) == expected
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "minimal.gro",
+        "minimal",
+        "minimal.pdb.gz",
+        "minimal.mmcif.part",
+        "x.bcif",
+    ],
+)
+def test_structure_format_refuses_others(path):
+    with pytest.raises(ValueError, match="Unknown structure file type"):
+        create_preview.structure_format(path)
+
+
+def test_the_page_is_given_the_format_not_a_fixed_pdb():
+    js = create_preview.LOAD_JS
+    assert "'pdb'" not in js
+    assert "format: 'pdb'" not in js
+    assert "{structure, format, xtcB64}" in js
+    assert "model: { kind: 'model-data', data: structure, format }" in js
+    assert "loadStructureFromData(structure, format)" in js
+
+
+def test_cli_refuses_an_unknown_structure_before_rendering(tmp_path):
+    gro = tmp_path / "minimal.gro"
+    gro.write_text("x\n")
+    out = tmp_path / "thumb.png"
+    proc = subprocess.run(
+        [
+            sys.executable,
+            SCRIPT,
+            "--structure",
+            str(gro),
+            "--trajectory",
+            str(tmp_path / "none.xtc"),
+            "--out-file",
+            str(out),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 2
+    assert "Unknown structure file type" in proc.stderr
+    assert not out.exists()
+
+
+def run_get_args(monkeypatch, argv):
+    monkeypatch.setattr(sys, "argv", ["create_preview.py", *argv])
+    return create_preview.get_args()
+
+
+def test_format_from_the_extension_when_not_given(monkeypatch):
+    args = run_get_args(
+        monkeypatch, ["-s", "minimal.mmcif", "-t", "s.xtc", "-o", "t.png"]
+    )
+    assert args.format == "mmcif"
+    args = run_get_args(
+        monkeypatch, ["-s", "minimal.pdb", "-t", "s.xtc", "-o", "t.png"]
+    )
+    assert args.format == "pdb"
+
+
+def test_a_given_format_wins_over_the_extension(monkeypatch):
+    # a structure under a name that says nothing (a temporary file)
+    args = run_get_args(
+        monkeypatch,
+        ["-s", "structure.tmp", "-f", "mmcif", "-t", "s.xtc", "-o", "t.png"],
+    )
+    assert args.format == "mmcif"
+    args = run_get_args(
+        monkeypatch,
+        ["-s", "minimal.mmcif", "--format", "pdb", "-t", "x", "-o", "t.png"],
+    )
+    assert args.format == "pdb"
+
+
+def test_an_unknown_format_is_refused(monkeypatch):
+    with pytest.raises(SystemExit) as err:
+        run_get_args(
+            monkeypatch,
+            ["-s", "minimal.pdb", "-f", "gro", "-t", "s.xtc", "-o", "t.png"],
+        )
+    assert err.value.code == 2
+
+
+# A three-residue peptide fragment, the same atoms as a PDB and an mmCIF
+ATOMS = [
+    # (serial, name, resname, chain, resseq, x, y, z, element)
+    (1, "N", "ALA", "A", 1, 0.000, 0.000, 0.000, "N"),
+    (2, "CA", "ALA", "A", 1, 1.458, 0.000, 0.000, "C"),
+    (3, "C", "ALA", "A", 1, 2.009, 1.420, 0.000, "C"),
+    (4, "O", "ALA", "A", 1, 1.251, 2.390, 0.000, "O"),
+    (5, "CB", "ALA", "A", 1, 1.988, -0.773, -1.199, "C"),
+    (6, "N", "GLY", "A", 2, 3.332, 1.536, 0.000, "N"),
+    (7, "CA", "GLY", "A", 2, 3.970, 2.845, 0.000, "C"),
+    (8, "C", "GLY", "A", 2, 5.474, 2.700, 0.000, "C"),
+    (9, "O", "GLY", "A", 2, 6.020, 1.600, 0.000, "O"),
+    (10, "N", "SER", "A", 3, 6.150, 3.840, 0.000, "N"),
+    (11, "CA", "SER", "A", 3, 7.600, 3.900, 0.000, "C"),
+    (12, "C", "SER", "A", 3, 8.100, 5.330, 0.000, "C"),
+    (13, "O", "SER", "A", 3, 7.330, 6.290, 0.000, "O"),
+    (14, "CB", "SER", "A", 3, 8.150, 3.120, 1.190, "C"),
+    (15, "OG", "SER", "A", 3, 9.560, 3.150, 1.190, "O"),
+]
+
+
+def write_pdb(path):
+    lines = [
+        f"ATOM  {s:5d} {n:<4s} {r:3s} {c}{q:4d}    {x:8.3f}{y:8.3f}{z:8.3f}"
+        f"  1.00  0.00          {e:>2s}"
+        for s, n, r, c, q, x, y, z, e in ATOMS
+    ]
+    path.write_text("\n".join(lines + ["END", ""]))
+
+
+def write_mmcif(path):
+    head = [
+        "data_test",
+        "loop_",
+        "_atom_site.group_PDB",
+        "_atom_site.id",
+        "_atom_site.type_symbol",
+        "_atom_site.label_atom_id",
+        "_atom_site.label_comp_id",
+        "_atom_site.label_asym_id",
+        "_atom_site.label_entity_id",
+        "_atom_site.label_seq_id",
+        "_atom_site.Cartn_x",
+        "_atom_site.Cartn_y",
+        "_atom_site.Cartn_z",
+        "_atom_site.auth_seq_id",
+        "_atom_site.auth_asym_id",
+        "_atom_site.pdbx_PDB_model_num",
+    ]
+    rows = [
+        f"ATOM {s} {e} {n} {r} {c} 1 {q} {x:.3f} {y:.3f} {z:.3f} {q} {c} 1"
+        for s, n, r, c, q, x, y, z, e in ATOMS
+    ]
+    path.write_text("\n".join(head + rows + ["#", ""]))
+
+
+def can_render():
+    if not shutil.which("Xvfb"):
+        return False
+    try:
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as p:
+            return os.path.exists(p.chromium.executable_path)
+    except Exception:  # noqa: BLE001 - no browser, no render test
+        return False
+
+
+@pytest.mark.skipif(not can_render(), reason="no Xvfb or Playwright Chromium")
+@pytest.mark.parametrize(
+    "name, fmt",
+    [
+        ("minimal.pdb", None),
+        ("minimal.mmcif", None),
+        ("minimal.mmcif", "mmcif"),
+        ("structure.tmp", "mmcif"),
+    ],
+)
+def test_renders_a_structure_without_a_trajectory(tmp_path, name, fmt):
+    from PIL import Image
+
+    structure = tmp_path / name
+    (write_pdb if name.endswith(".pdb") else write_mmcif)(structure)
+    given = ["--format", fmt] if fmt else []
+    out = tmp_path / "thumbnail.png"
+    proc = subprocess.run(
+        [
+            sys.executable,
+            SCRIPT,
+            "--structure",
+            str(structure),
+            "--trajectory",
+            str(tmp_path / "missing.xtc"),
+            "--out-file",
+            str(out),
+            "-H",
+            "200",
+            "-w",
+            "200",
+            *given,
+        ],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "CREATE_PREVIEW_SEM_DIR": str(tmp_path / "sem")},
+        timeout=600,
+    )
+    assert proc.returncode == 0, proc.stderr
+    image = Image.open(out).convert("RGBA")
+    # the Mol* canvas inside the 200 px page, a pixel or two short of it
+    assert all(190 <= side <= 200 for side in image.size), image.size
+    drawn = sum(1 for px in image.getdata() if px[3] > 0)
+    assert drawn > 100, "nothing was drawn"

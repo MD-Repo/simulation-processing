@@ -5,9 +5,16 @@ Date   : 2025-09-17
 Purpose: Create preview images
 
 Renders the thumbnail with Mol* (molstar) the same way the elm-mdrepo web
-viewer does -- Viewer.create + loadTrajectory(minimal.pdb + sampled.xtc) -- so
+viewer does -- Viewer.create + loadTrajectory(structure + sampled.xtc) -- so
 the depiction and chain coloring match the site. White background. The molstar
 build is checked in alongside this script as molstar.js / molstar.css.
+
+The structure is minimal.mmcif or minimal.pdb, as the site's viewer loads
+minimal.mmcif when the media host has it and minimal.pdb otherwise
+(mdrepo-rs#141): --format names it, else the file's extension does
+(`structure_format`). mdr-process passes --format mmcif outright, so a copy
+of this script from before mmCIF refuses it (exit 2) rather than drawing an
+mmCIF read as a PDB.
 """
 
 import argparse
@@ -31,6 +38,14 @@ MOLSTAR_JS = os.path.join(HERE, "molstar.js")
 MOLSTAR_CSS = os.path.join(HERE, "molstar.css")
 MAX_RENDER_TRIES = 4
 
+# Mol*'s name for each structure format, by file extension (lower case)
+STRUCTURE_FORMATS = {
+    ".pdb": "pdb",
+    ".ent": "pdb",
+    ".mmcif": "mmcif",
+    ".cif": "mmcif",
+}
+
 # The reprocess pipeline renders a thumbnail for every representative
 # trajectory at once -- a dozen-plus headed-Chromium + Xvfb instances
 # concurrently -- which exhausts resources: a render crashes and then the Xvfb
@@ -45,6 +60,7 @@ class Args(NamedTuple):
     """Command-line arguments"""
 
     structure: str
+    format: str
     trajectory: str
     out_file: str
     height: int
@@ -63,9 +79,16 @@ def get_args() -> Args:
     parser.add_argument(
         "-s",
         "--structure",
-        help="Structure file",
+        help="Structure file (.pdb, .ent, .mmcif or .cif)",
         metavar="FILE",
         required=True,
+    )
+
+    parser.add_argument(
+        "-f",
+        "--format",
+        help="Structure format (default: from the structure's extension)",
+        choices=sorted(set(STRUCTURE_FORMATS.values())),
     )
 
     parser.add_argument(
@@ -100,8 +123,16 @@ def get_args() -> Args:
 
     args = parser.parse_args()
 
+    fmt = args.format
+    if fmt is None:
+        try:
+            fmt = structure_format(args.structure)
+        except ValueError as err:
+            parser.error(str(err))
+
     return Args(
         structure=args.structure,
+        format=fmt,
         trajectory=args.trajectory,
         out_file=args.out_file,
         height=args.height,
@@ -177,11 +208,30 @@ def render_slot() -> Iterator[None]:
         time.sleep(0.5)
 
 
+# --------------------------------------------------
+def structure_format(path: str) -> str:
+    """Mol*'s format name for a structure file, from its extension.
+
+    >>> structure_format("minimal.mmcif")
+    'mmcif'
+    >>> structure_format("/x/minimal.PDB")
+    'pdb'
+    """
+
+    ext = os.path.splitext(path)[1].lower()
+    if ext not in STRUCTURE_FORMATS:
+        known = ", ".join(sorted(STRUCTURE_FORMATS))
+        raise ValueError(
+            f'Unknown structure file type "{ext or path}" (expected {known})'
+        )
+    return STRUCTURE_FORMATS[ext]
+
+
 # Mirror the site: Viewer.create + loadTrajectory(model + coordinates), with all
 # panels/overlays off so the screenshot is just the molecule on a white
 # background.
 LOAD_JS = r"""
-async ({pdb, xtcB64}) => {
+async ({structure, format, xtcB64}) => {
   const viewer = await molstar.Viewer.create('app', {
     layoutIsExpanded: false,
     layoutShowControls: false,
@@ -206,11 +256,11 @@ async ({pdb, xtcB64}) => {
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     await viewer.loadTrajectory({
-      model: { kind: 'model-data', data: pdb, format: 'pdb' },
+      model: { kind: 'model-data', data: structure, format },
       coordinates: { kind: 'coordinates-data', data: bytes, format: 'xtc' },
     });
   } else {
-    await viewer.loadStructureFromData(pdb, 'pdb');
+    await viewer.loadStructureFromData(structure, format);
   }
   viewer.plugin.managers.camera.reset();
   return true;
@@ -275,8 +325,9 @@ def main() -> None:
     width = int(args.width)
     height = int(args.height)
 
+    fmt = args.format
     with open(args.structure) as fh:
-        pdb = fh.read()
+        structure = fh.read()
 
     xtc_b64 = None
     if args.trajectory and os.path.isfile(args.trajectory):
@@ -292,7 +343,9 @@ def main() -> None:
     for attempt in range(1, MAX_RENDER_TRIES + 1):
         try:
             with render_slot():
-                render_once(pdb, xtc_b64, width, height, args.out_file)
+                render_once(
+                    structure, fmt, xtc_b64, width, height, args.out_file
+                )
             last_err = None
             break
         except Exception as err:  # noqa: BLE001 - retry any render failure
@@ -311,7 +364,7 @@ def main() -> None:
 
 # --------------------------------------------------
 def render_once(
-    pdb: str, xtc_b64, width: int, height: int, out_file: str
+    structure: str, fmt: str, xtc_b64, width: int, height: int, out_file: str
 ) -> None:
     """Render a single thumbnail in a fresh Xvfb + browser (one attempt)."""
 
@@ -345,7 +398,10 @@ def render_once(
             )
             page.add_script_tag(path=MOLSTAR_JS)
             page.set_default_timeout(180 * 10**3)
-            page.evaluate(LOAD_JS, {"pdb": pdb, "xtcB64": xtc_b64})
+            page.evaluate(
+                LOAD_JS,
+                {"structure": structure, "format": fmt, "xtcB64": xtc_b64},
+            )
             page.wait_for_timeout(2500)
             # Screenshot the molstar canvas directly (no HTML overlays).
             canvas = page.query_selector(
