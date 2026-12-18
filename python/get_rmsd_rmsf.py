@@ -97,10 +97,12 @@ def check_ceiling(type_: str, max_allowed: float, vals: List[float]) -> None:
     a reference, land at coordinates that saturate the XTC integer encoding.
 
     The headroom is smaller than it looks, so measure before lowering the bar.
-    Nothing aligns the trajectory before rms.RMSF, so global drift is in the
-    number: the healthy replicates of ticket 2339's system (sims 98340, 98342,
-    98343) store RMSF maxima of 38.65, 39.07 and 39.49 against the 500, which
-    is a factor of 12, not the two orders of magnitude a small well-behaved
+    This script does not align, but its input does not need it: minimal.xtc
+    is already imaged and backbone-fitted to a reference frame by cpptraj
+    (cpptraj_gmx_traj_manipulation.py, `autoimage` then `rms ref [rotref]`).
+    Even so, the healthy replicates of ticket 2339's system (sims 98340,
+    98342, 98343) store RMSF maxima of 38.65, 39.07 and 39.49 against the 500,
+    a factor of 12, not the two orders of magnitude a small well-behaved
     system would give.
 
     `vals` must be the FULL vector, not a decimated one. sample() strides to
