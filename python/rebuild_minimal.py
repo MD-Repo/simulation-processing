@@ -294,8 +294,10 @@ def rebuild(args: Args) -> dict:
     if not args.keep_temp:
         for name in (
             "minimal_temp.xtc",
-            "minimal_temp.pdb",
-            "min_princ.pdb",
+            "minimal_temp.gro",
+            "min_princ.g96",
+            "minimal.g96",
+            "first_frame.ndx",
             "index_minimal.ndx",
         ):
             p = os.path.join(out, name)
