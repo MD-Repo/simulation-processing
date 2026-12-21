@@ -2175,7 +2175,12 @@ def label_gromacs_pdbs(outdir, lipid_present):
 # --------------------------------------------------
 def write_fit_commands(f, prefix):
     """The bash that fits $OUTDIR/<prefix>_temp.xtc onto the rotated
-    $OUTDIR/<prefix>.pdb and writes $OUTDIR/<prefix>.xtc.
+    $OUTDIR/<prefix>.g96 and writes $OUTDIR/<prefix>.xtc.
+
+    The reference is a .g96, not the PDB (mdrepo-rs#141): it holds every
+    atom, name and coordinate the PDB may not fit. GROMACS
+    guesses masses from atom names for any structure file, so the fit is the
+    one it did on the PDB.
 
     GROMACS fits first, weighting by mass. It reads masses for a PDB from its
     own atom-name database, so any atom it does not know stops it: Martini
@@ -2183,14 +2188,14 @@ def write_fit_commands(f, prefix):
     CYZ residue) both end in "Masses were requested, but for some atom(s)
     masses could not be found" (#32). The masses are in the input .tpr, but a
     .tpr carries its own coordinates, so fitting onto one would lose the
-    principal-axis orientation minimal.pdb was rotated to.
+    principal-axis orientation the reference was rotated to.
 
     So on that error only, fit_xtc.py does the same fit onto the same rotated
     reference, weighting every atom equally and leaving boxes and times as
     GROMACS does. Any other GROMACS failure still stops the script. Expects
     GMX and OUTDIR set."""
 
-    ref = f"$OUTDIR/{prefix}.pdb"
+    ref = f"$OUTDIR/{prefix}.g96"
     temp = f"$OUTDIR/{prefix}_temp.xtc"
     out = f"$OUTDIR/{prefix}.xtc"
     log = f"$OUTDIR/{prefix}_fit.log"
@@ -2220,9 +2225,54 @@ def write_fit_commands(f, prefix):
 
 
 # --------------------------------------------------
+def write_rotated_reference_commands(f, prefix, index, group, princ):
+    """The bash that writes $OUTDIR/<prefix>.g96, the fit reference, and
+    $OUTDIR/<prefix>.pdb from it: frame 1 of $OUTDIR/full.xtc, the index
+    group <group> of <index>, rotated to its principal axes and then 90°
+    about Z (longest axis vertical).
+
+    The frame comes from full.xtc, not full.pdb (mdrepo-rs#141): no step
+    reads a PDB, so a system the PDB cannot hold (over 99,999 atoms,
+    coordinates past its columns, names past 4 characters) still gets a
+    minimal trajectory. It is written as a .gro (names kept; full.xtc holds
+    no more than its 0.001 nm) and rotated into .g96 files, which keep
+    GROMACS's own single-precision result of the rotation (a .gro would
+    round it to 0.01 Å; the PDB rounded it to 0.001 Å, and overflows past
+    9,999.999 Å or below -999.999 Å). A frame index file picks frame 1 by
+    position, where `-dump 0` picks the frame nearest t = 0.
+
+    The PDB is an output only, as it was written before: the same editconf
+    on the same coordinates, so the same file. Expects GMX, OUTDIR and
+    STRUCT_REF set."""
+
+    f.write("printf '[ frames ]\\n1\\n' > $OUTDIR/first_frame.ndx\n")
+    f.write(
+        f"echo '[*] Writing {prefix}_temp.gro from frame 1 of full.xtc'\n"
+    )
+    f.write(
+        f"$GMX trjconv -s $STRUCT_REF -f $OUTDIR/full.xtc -n {index} "
+        f"-o $OUTDIR/{prefix}_temp.gro -fr $OUTDIR/first_frame.ndx <<EOF\n"
+    )
+    f.write(f"{group}\nEOF\n\n")
+    f.write(f"echo '[*] Rotating {prefix} to principal components'\n")
+    f.write(
+        f"echo 1 | $GMX editconf -f $OUTDIR/{prefix}_temp.gro "
+        f"-o $OUTDIR/{princ}.g96 -princ >/dev/null 2>&1\n"
+    )
+    f.write(
+        f"$GMX editconf -f $OUTDIR/{princ}.g96 "
+        f"-o $OUTDIR/{prefix}.g96 -rotate 0 0 90 >/dev/null 2>&1\n"
+    )
+    f.write(
+        f"$GMX editconf -f $OUTDIR/{prefix}.g96 "
+        f"-o $OUTDIR/{prefix}.pdb >/dev/null 2>&1\n\n"
+    )
+
+
+# --------------------------------------------------
 def write_minimal_commands(f, outdir, lipid_present):
     """The bash that writes minimal.pdb, minimal.xtc and minimal.gro from
-    $STRUCT_REF (full.pdb) and $OUTDIR/full.xtc: every atom but water, the
+    $STRUCT_REF (names) and $OUTDIR/full.xtc: every atom but water, the
     stripped ions (and lipids), rotated to principal axes, the trajectory
     fitted on it. write_gromacs_bash and rebuild_minimal.py (MISATO's minimal
     files, which lost their MOL ligand 2025-10-14..2026-04-29: #30) both use
@@ -2277,23 +2327,12 @@ def write_minimal_commands(f, outdir, lipid_present):
     )
     f.write("$MINIMAL_GROUP_NUM\nEOF\n\n")
 
-    # Extract protein-only structure (temp)
-    f.write("echo '[*] Writing temp minimal.pdb from full.pdb'\n")
-    f.write(
-        "$GMX trjconv -s $STRUCT_REF -f $OUTDIR/full.pdb -n $OUTDIR/index_minimal.ndx "
-        "-o $OUTDIR/minimal_temp.pdb -dump 0 <<EOF\n"
-    )
-    f.write("$MINIMAL_GROUP_NUM\nEOF\n\n")
-
-    # Rotate minimal structure to principal components and then rotate 90 degrees
-    f.write("echo '[*] Rotating minimal structure to principal components'\n")
-    f.write(
-        "echo 1 | $GMX editconf -f $OUTDIR/minimal_temp.pdb "
-        "-o $OUTDIR/min_princ.pdb -princ >/dev/null 2>&1\n"
-    )
-    f.write(
-        "$GMX editconf -f $OUTDIR/min_princ.pdb "
-        "-o $OUTDIR/minimal.pdb -rotate 0 0 90 >/dev/null 2>&1\n\n"
+    write_rotated_reference_commands(
+        f,
+        "minimal",
+        "$OUTDIR/index_minimal.ndx",
+        "$MINIMAL_GROUP_NUM",
+        "min_princ",
     )
 
     # Superimpose minimal trajectory using rotated structure
@@ -2314,7 +2353,7 @@ def write_minimal_commands(f, outdir, lipid_present):
         # Dump frame 0 from the *fitted* minimal trajectory using the fitted ref
         f.write("echo '[*] Writing minimal.gro'\n")
         f.write(
-            "$GMX trjconv -s $OUTDIR/minimal.pdb -f $OUTDIR/minimal.xtc "
+            "$GMX trjconv -s $OUTDIR/minimal.g96 -f $OUTDIR/minimal.xtc "
             "-o $OUTDIR/minimal.gro -dump 0 <<EOF\n0\nEOF\n\n"
         )
 
@@ -2486,27 +2525,12 @@ def write_gromacs_bash(
             )
             f.write("$LIPID_GROUP\nEOF\n\n")
 
-            # Extract protein+lipid structure (temp)
-            f.write(
-                "echo '[*] Writing temp minimal_lipid.pdb from full.pdb'\n"
-            )
-            f.write(
-                "$GMX trjconv -s $STRUCT_REF -f $OUTDIR/full.pdb -n $OUTDIR/index.ndx "
-                "-o $OUTDIR/minimal_lipid_temp.pdb -dump 0 <<EOF\n"
-            )
-            f.write("$LIPID_GROUP\nEOF\n\n")
-
-            # Rotate minimal_lipid structure to principal components and then rotate 90 degrees
-            f.write(
-                "echo '[*] Rotating minimal_lipid structure to principal components'\n"
-            )
-            f.write(
-                "echo 1 | $GMX editconf -f $OUTDIR/minimal_lipid_temp.pdb "
-                "-o $OUTDIR/minlip_princ.pdb -princ >/dev/null 2>&1\n"
-            )
-            f.write(
-                "$GMX editconf -f $OUTDIR/minlip_princ.pdb "
-                "-o $OUTDIR/minimal_lipid.pdb -rotate 0 0 90 >/dev/null 2>&1\n\n"
+            write_rotated_reference_commands(
+                f,
+                "minimal_lipid",
+                "$OUTDIR/index.ndx",
+                "$LIPID_GROUP",
+                "minlip_princ",
             )
 
             # Superimpose minimal_lipid trajectory using rotated structure
@@ -2515,7 +2539,7 @@ def write_gromacs_bash(
 
             # Clean up temporary files
             f.write(
-                "rm -f $OUTDIR/minimal_lipid_temp.xtc $OUTDIR/minimal_lipid_temp.pdb $OUTDIR/minlip_princ.pdb\n\n"
+                "rm -f $OUTDIR/minimal_lipid_temp.xtc $OUTDIR/minimal_lipid_temp.gro $OUTDIR/minlip_princ.g96\n\n"
             )
 
         f.write("echo '[*] GROMACS trajectory processing completed.'\n")
