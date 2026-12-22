@@ -259,7 +259,14 @@ def test_rebuild_keeps_the_ligand_and_writes_times(tmp_path):
     assert np.abs(x_full - x_in).max() < 1e-3
     t_min, _ = rb.read_xtc(os.path.join(out, "minimal.xtc"))
     assert np.allclose(t_min, t_full)
-    for temp in ("minimal_temp.xtc", "min_princ.pdb", "index_minimal.ndx"):
+    for temp in (
+        "minimal_temp.xtc",
+        "minimal_temp.gro",
+        "min_princ.g96",
+        "minimal.g96",
+        "first_frame.ndx",
+        "index_minimal.ndx",
+    ):
         assert not os.path.exists(os.path.join(out, temp))
 
 
@@ -357,9 +364,14 @@ def test_the_fit_falls_back_only_on_missing_masses(tmp_path):
     conv.write_fit_commands(f, "minimal")
     text = f.getvalue()
     assert "-fit rot+trans" in text
+    assert "-s $OUTDIR/minimal.g96" in text  # not the PDB (mdrepo-rs#141)
+    assert "minimal.pdb" not in text
     assert "grep -q 'Masses were requested'" in text
     assert 'exit "$FIT_RC"' in text  # any other gmx failure still stops it
-    assert "fit_xtc.py\" $OUTDIR/minimal.pdb $OUTDIR/minimal_temp.xtc $OUTDIR/minimal.xtc" in text
+    assert (
+        'fit_xtc.py" $OUTDIR/minimal.g96 $OUTDIR/minimal_temp.xtc $OUTDIR/minimal.xtc'
+        in text
+    )
     assert "rm -f $OUTDIR/minimal_fit.log" in text
 
 
@@ -385,8 +397,18 @@ def test_atoms_gromacs_has_no_mass_for_are_still_fitted(tmp_path):
             f"ATOM  {i:5} {name:<4} {res:<3} A{rid:4}    "
             f"{xyz[0]:8.3f}{xyz[1]:8.3f}{xyz[2]:8.3f}  1.00  0.00          {el:>2}"
         )
-    (tmp_path / "minimal.pdb").write_text("\n".join(lines) + "\nEND\n")
-    u = mda.Universe(str(tmp_path / "minimal.pdb"))
+    pdb = tmp_path / "atoms.pdb"  # only to give MDAnalysis the atoms
+    pdb.write_text("\n".join(lines) + "\nEND\n")
+    # the fit reference, as editconf writes it: nm, fixed columns
+    g96 = ["TITLE", "test", "END", "POSITION"]
+    for i, ((name, res, rid, _), xyz) in enumerate(zip(atoms, base), 1):
+        x, y, z = xyz / 10.0
+        g96.append(
+            f"{rid:5d} {res:<5} {name:<5}{i:7d}{x:15.9f}{y:15.9f}{z:15.9f}"
+        )
+    g96 += ["END", "BOX", "   5.730000000   5.730000000   4.050000000", "END"]
+    (tmp_path / "minimal.g96").write_text("\n".join(g96) + "\n")
+    u = mda.Universe(str(pdb))
     theta = np.radians(30)
     rot = np.array(
         [
@@ -406,7 +428,9 @@ def test_atoms_gromacs_has_no_mass_for_are_still_fitted(tmp_path):
 
     script = tmp_path / "fit.sh"
     with open(script, "w") as f:
-        f.write(f"#!/usr/bin/env bash\nset -eu\nGMX={GMX}\nOUTDIR={tmp_path}\n")
+        f.write(
+            f"#!/usr/bin/env bash\nset -eu\nGMX={GMX}\nOUTDIR={tmp_path}\n"
+        )
         conv.write_fit_commands(f, "minimal")
     run = __import__("subprocess").run(
         ["bash", str(script)], capture_output=True, text=True
@@ -416,18 +440,23 @@ def test_atoms_gromacs_has_no_mass_for_are_still_fitted(tmp_path):
 
     t, x = rb.read_xtc(str(tmp_path / "minimal.xtc"))
     assert np.allclose(t, [0, 10, 20])
-    assert np.abs(x - base[None]).max() < 0.02  # Å; the rigid motion is undone
+    assert (
+        np.abs(x - base[None]).max() < 0.02
+    )  # Å; the rigid motion is undone
     from MDAnalysis.lib.formats.libmdaxdr import XTCFile
 
     with XTCFile(str(tmp_path / "minimal.xtc")) as xtc:
         for fr in xtc:  # nm, as GROMACS wrote it, not rotated
             assert np.allclose(
-                [np.linalg.norm(v) for v in fr.box], [5.73, 5.73, 4.05], atol=1e-3
+                [np.linalg.norm(v) for v in fr.box],
+                [5.73, 5.73, 4.05],
+                atol=1e-3,
             )
     left = sorted(n for n in os.listdir(tmp_path) if not n.startswith("."))
     assert left == [  # the fit log and cpptraj input are removed
+        "atoms.pdb",
         "fit.sh",
-        "minimal.pdb",
+        "minimal.g96",
         "minimal.xtc",
         "minimal_temp.xtc",
     ]

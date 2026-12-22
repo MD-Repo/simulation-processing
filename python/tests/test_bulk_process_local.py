@@ -41,8 +41,16 @@ DATA_FAIL = ("failed", 'short_description: value "..." length must be <= 300')
 OK = ("dry-run-ok", "")
 
 
-def run_loop(outcomes, max_faults=5, fault_wait=0, parallel=2,
-             window=10, win_faults=5, max_trips=3, probe=False):
+def run_loop(
+    outcomes,
+    max_faults=5,
+    fault_wait=0,
+    parallel=2,
+    window=10,
+    win_faults=5,
+    max_trips=3,
+    probe=False,
+):
     """Drive main()'s real loop over len(outcomes) stub bundles.
 
     Returns (recorded rows, exit code). wait_for_irods is stubbed to `probe`:
@@ -64,21 +72,42 @@ def run_loop(outcomes, max_faults=5, fault_wait=0, parallel=2,
     def stub(args, name):
         return (name, *seq[int(name[1:])])
 
-    saved = (concurrent.futures.ProcessPoolExecutor, B.process_one,
-             B.wait_for_irods, sys.argv)
-    concurrent.futures.ProcessPoolExecutor = concurrent.futures.ThreadPoolExecutor
+    saved = (
+        concurrent.futures.ProcessPoolExecutor,
+        B.process_one,
+        B.wait_for_irods,
+        sys.argv,
+    )
+    concurrent.futures.ProcessPoolExecutor = (
+        concurrent.futures.ThreadPoolExecutor
+    )
     B.process_one = stub
     B.wait_for_irods = lambda a: probe
     sys.argv = [
-        "bulk_process_local.py", "--survey-tsv", survey, "--go-classes", "go",
-        "--record", record, "--work-dir", os.path.join(tmp, "work"),
-        "--log-dir", os.path.join(tmp, "logs"), "--dry-run",
-        "--parallel", str(parallel),
-        "--max-consecutive-faults", str(max_faults),
-        "--fault-wait", str(fault_wait),
-        "--fault-window", str(window),
-        "--max-window-faults", str(win_faults),
-        "--max-trips", str(max_trips),
+        "bulk_process_local.py",
+        "--survey-tsv",
+        survey,
+        "--go-classes",
+        "go",
+        "--record",
+        record,
+        "--work-dir",
+        os.path.join(tmp, "work"),
+        "--log-dir",
+        os.path.join(tmp, "logs"),
+        "--dry-run",
+        "--parallel",
+        str(parallel),
+        "--max-consecutive-faults",
+        str(max_faults),
+        "--fault-wait",
+        str(fault_wait),
+        "--fault-window",
+        str(window),
+        "--max-window-faults",
+        str(win_faults),
+        "--max-trips",
+        str(max_trips),
     ]
 
     code = 0
@@ -87,8 +116,12 @@ def run_loop(outcomes, max_faults=5, fault_wait=0, parallel=2,
     except SystemExit as e:
         code = e.code or 0
     finally:
-        (concurrent.futures.ProcessPoolExecutor, B.process_one,
-         B.wait_for_irods, sys.argv) = saved
+        (
+            concurrent.futures.ProcessPoolExecutor,
+            B.process_one,
+            B.wait_for_irods,
+            sys.argv,
+        ) = saved
 
     with open(record) as fh:
         rows = [ln.split("\t") for ln in fh.read().splitlines()[1:]]
@@ -97,17 +130,29 @@ def run_loop(outcomes, max_faults=5, fault_wait=0, parallel=2,
 
 # ---- is_irods_fault -------------------------------------------------------
 
-@pytest.mark.parametrize("result,detail,expected", [
-    ("failed", "Command failed: push_sim_files.py", True),
-    ("failed", "NetworkException: could not receive server response", True),
-    ("failed", "HIERARCHY_ERROR on chksum", True),
-    ("failed", "UNIX_FILE_OPEN_ERR", True),
-    ("failed", 'short_description: value "..." length must be <= 300', False),
-    ("fetch-failed", "corrupt or truncated tarball", False),
-    ("failed", "Command failed: sample_trajectory.py", False),
-    ("done", "", False),
-    ("done-flag", "ligand[0] tetrahedral stereo", False),
-])
+
+@pytest.mark.parametrize(
+    "result,detail,expected",
+    [
+        ("failed", "Command failed: push_sim_files.py", True),
+        (
+            "failed",
+            "NetworkException: could not receive server response",
+            True,
+        ),
+        ("failed", "HIERARCHY_ERROR on chksum", True),
+        ("failed", "UNIX_FILE_OPEN_ERR", True),
+        (
+            "failed",
+            'short_description: value "..." length must be <= 300',
+            False,
+        ),
+        ("fetch-failed", "corrupt or truncated tarball", False),
+        ("failed", "Command failed: sample_trajectory.py", False),
+        ("done", "", False),
+        ("done-flag", "ligand[0] tetrahedral stereo", False),
+    ],
+)
 def test_only_storage_failures_count_as_faults(result, detail, expected):
     """The whole point of a fault count is that it means the SERVER is gone.
 
@@ -121,6 +166,7 @@ def test_only_storage_failures_count_as_faults(result, detail, expected):
 
 
 # ---- the loop still works --------------------------------------------------
+
 
 def test_healthy_run_processes_every_bundle_once():
     """The breaker restructured the executor to submit a window at a time.
@@ -136,6 +182,7 @@ def test_healthy_run_processes_every_bundle_once():
 
 
 # ---- consecutive rule ------------------------------------------------------
+
 
 @pytest.mark.parametrize("parallel,total", [(1, 40), (4, 100)])
 def test_sustained_outage_stops_the_run(parallel, total):
@@ -182,6 +229,7 @@ def test_zero_disables_both_rules():
 
 # ---- window rule -----------------------------------------------------------
 
+
 def test_window_rule_catches_what_consecutive_misses():
     """Batch 1's real shape, 2026-08-28: 7 of 8 lost, breaker never tripped.
 
@@ -193,7 +241,9 @@ def test_window_rule_catches_what_consecutive_misses():
     outcomes = ([PUSH_FAIL] * 4 + [("done", "")]) * 10
 
     rows, code = run_loop(outcomes, parallel=1, window=0, win_faults=0)
-    assert len(rows) == len(outcomes), "consecutive rule alone should not trip"
+    assert len(rows) == len(
+        outcomes
+    ), "consecutive rule alone should not trip"
     assert code == 0
 
     rows, code = run_loop(outcomes, parallel=1, window=10, win_faults=5)
@@ -218,6 +268,7 @@ def test_window_rule_tolerates_a_healthy_failure_rate():
 
 # ---- the 2026-09-16 regression: a probe that is wrong all day -------------
 
+
 def test_a_lying_health_probe_cannot_keep_the_run_alive():
     """The breaker must stop even when the health probe says the server is up.
 
@@ -233,15 +284,19 @@ def test_a_lying_health_probe_cannot_keep_the_run_alive():
     """
 
     # Every bundle is a storage fault, and the probe always says "fine".
-    rows, code = run_loop([PUSH_FAIL] * 200, fault_wait=600,
-                          max_trips=3, probe=True)
+    rows, code = run_loop(
+        [PUSH_FAIL] * 200, fault_wait=600, max_trips=3, probe=True
+    )
 
     assert code == 1, "a run this broken must exit non-zero"
-    assert len(rows) < 200, "the run must stop, not grind through every bundle"
+    assert (
+        len(rows) < 200
+    ), "the run must stop, not grind through every bundle"
     # 3 trips, each needing max_faults(5) faults to arm: comfortably under 60.
     assert len(rows) <= 60, (
         f"stopped only after {len(rows)} bundles -- the trip cap is not "
-        f"bounding the damage")
+        f"bounding the damage"
+    )
 
 
 def test_max_trips_zero_restores_the_old_unbounded_behaviour():
@@ -251,8 +306,9 @@ def test_max_trips_zero_restores_the_old_unbounded_behaviour():
     genuinely expects a long flaky patch may want the probe to keep deciding.
     """
 
-    rows, code = run_loop([PUSH_FAIL] * 40, fault_wait=600,
-                          max_trips=0, probe=True)
+    rows, code = run_loop(
+        [PUSH_FAIL] * 40, fault_wait=600, max_trips=0, probe=True
+    )
 
     assert code == 0, "with no trip cap the probe keeps clearing the breaker"
     assert len(rows) == 40, "every bundle is attempted, as it did on 09-16"
@@ -266,8 +322,9 @@ def test_a_probe_that_reports_recovery_still_resumes():
     """
 
     # Five faults arm the breaker once, then the server comes back for good.
-    rows, code = run_loop([PUSH_FAIL] * 5 + [OK] * 30, fault_wait=600,
-                          max_trips=3, probe=True)
+    rows, code = run_loop(
+        [PUSH_FAIL] * 5 + [OK] * 30, fault_wait=600, max_trips=3, probe=True
+    )
 
     assert code == 0, "one trip then recovery is not an outage"
     assert len(rows) == 35, "the run should complete every bundle"
@@ -275,7 +332,10 @@ def test_a_probe_that_reports_recovery_still_resumes():
 
 # ---- the probe samples as hard as a real push ----------------------------
 
-def test_health_probe_writes_a_bundles_worth_of_objects(monkeypatch, tmp_path):
+
+def test_health_probe_writes_a_bundles_worth_of_objects(
+    monkeypatch, tmp_path
+):
     """One object cannot clear a partial outage -- that is the 09-16 bug.
 
     The probe must fail if ANY of its writes fail, and must write about as
@@ -292,20 +352,27 @@ def test_health_probe_writes_a_bundles_worth_of_objects(monkeypatch, tmp_path):
             self.returncode = rc
 
     # Healthy: every write succeeds.
-    monkeypatch.setattr(B.subprocess, "run",
-                        lambda *a, **k: (calls.append(1), Proc(0))[1])
+    monkeypatch.setattr(
+        B.subprocess, "run", lambda *a, **k: (calls.append(1), Proc(0))[1]
+    )
     args = B.Args(*([None] * len(B.Args._fields)))._replace(
-        script_dir=str(tmp_path), server="prod", health_probe_objects=19)
+        script_dir=str(tmp_path), server="prod", health_probe_objects=19
+    )
     assert B.irods_healthy(args) is True
     assert len(calls) == 19, "the probe must write a bundle's worth, not one"
 
     # Partial outage: the 7th write fails, as HIERARCHY_ERROR did.
     calls.clear()
     monkeypatch.setattr(
-        B.subprocess, "run",
-        lambda *a, **k: (calls.append(1), Proc(0 if len(calls) < 7 else 1))[1])
-    assert B.irods_healthy(args) is False, (
-        "one failed object among many must condemn the whole probe")
+        B.subprocess,
+        "run",
+        lambda *a, **k: (calls.append(1), Proc(0 if len(calls) < 7 else 1))[
+            1
+        ],
+    )
+    assert (
+        B.irods_healthy(args) is False
+    ), "one failed object among many must condemn the whole probe"
 
 
 # --------------------------------------------------

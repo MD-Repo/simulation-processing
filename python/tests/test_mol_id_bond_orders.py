@@ -25,11 +25,14 @@ def _ob_from_pdb(text: str):
 
 def _pdb(atoms) -> str:
     """HETATM lines for (name, element, x, y, z)."""
-    return "".join(
-        f"HETATM{i + 1:5d} {name:<4} LIG A   1    {x:8.3f}{y:8.3f}{z:8.3f}"
-        f"  1.00  0.00          {el:>2}\n"
-        for i, (name, el, x, y, z) in enumerate(atoms)
-    ) + "END\n"
+    return (
+        "".join(
+            f"HETATM{i + 1:5d} {name:<4} LIG A   1    {x:8.3f}{y:8.3f}{z:8.3f}"
+            f"  1.00  0.00          {el:>2}\n"
+            for i, (name, el, x, y, z) in enumerate(atoms)
+        )
+        + "END\n"
+    )
 
 
 def test_a_double_bond_bent_by_the_frame_is_still_double():
@@ -111,7 +114,8 @@ def test_bond_orders_the_search_cannot_settle_are_left_to_openbabel():
     without a bound runs for hours. It gives up within the iteration budget,
     at each charge it tries; -12 is past _MAX_SEARCHED_CHARGE. OpenBabel's
     reading, a hydrogen on every phosphate oxygen, is the neutral form a
-    ligand is recorded in."""
+    ligand is recorded in.
+    """
 
     got = mol_id.structure_to_smiles(
         str(INPUTS / "phytate_embedded.pdb"), resname="IHP"
@@ -185,7 +189,17 @@ def test_a_thiazole_listed_sulfur_first_is_read_on_a_second_pass():
 
 
 def test_charmm_ions_are_background():
-    for resname in ("SOD", "POT", "CLA", "CAL", "CES", "LIT", "RUB", "BAR", "CAD"):
+    for resname in (
+        "SOD",
+        "POT",
+        "CLA",
+        "CAL",
+        "CES",
+        "LIT",
+        "RUB",
+        "BAR",
+        "CAD",
+    ):
         assert mol_id._is_skipped_residue(resname), resname
 
 
@@ -272,7 +286,11 @@ def _all_atom(smiles: str, tmp_path, united: bool = False) -> dict:
     AllChem.MMFFOptimizeMolecule(m, maxIters=2000)
     pos = m.GetConformer().GetPositions()
     atoms = [
-        (f"{a.GetSymbol()}{a.GetIdx() + 1}", a.GetSymbol().upper(), *pos[a.GetIdx()])
+        (
+            f"{a.GetSymbol()}{a.GetIdx() + 1}",
+            a.GetSymbol().upper(),
+            *pos[a.GetIdx()],
+        )
         for a in m.GetAtoms()
         if not (
             united
@@ -306,7 +324,11 @@ def test_a_ligand_of_charge_two_or_more_has_its_charge_tried(tmp_path):
     for charged, neutral, charge in (
         (AMP.format("[O-]"), AMP.format("O"), -2),
         (ATP.format("[O-]"), ATP.format("O"), -4),
-        ("[O-]C(=O)CC(O)(CC(=O)[O-])C(=O)[O-]", "OC(=O)CC(O)(CC(=O)O)C(=O)O", -3),
+        (
+            "[O-]C(=O)CC(O)(CC(=O)[O-])C(=O)[O-]",
+            "OC(=O)CC(O)(CC(=O)O)C(=O)O",
+            -3,
+        ),
         ("[NH3+]CCC[NH2+]CCCC[NH2+]CCC[NH3+]", "NCCCNCCCCNCCCN", 4),
         ("C[NH+]1CC[NH+](CC1)Cc1ccccc1", "CN1CCN(CC1)Cc1ccccc1", 2),
     ):
@@ -333,7 +355,11 @@ def test_a_neutral_ligand_and_a_zwitterion_are_left_as_they_are(tmp_path):
     """The search stops at 0 for a neutral molecule, and a charge no proton
     settles stays: a nitro group, a quaternary ammonium."""
 
-    for smiles in ("[O-][N+](=O)c1ccccc1", "CC(=O)OCC[N+](C)(C)C", "c1ccncc1"):
+    for smiles in (
+        "[O-][N+](=O)c1ccccc1",
+        "CC(=O)OCC[N+](C)(C)C",
+        "c1ccncc1",
+    ):
         got = _all_atom(smiles, tmp_path)
         assert got["inchikey"] == _key(smiles), smiles
         assert "simulated_smiles" not in got, smiles
@@ -372,7 +398,10 @@ def test_a_united_atom_heteroaromatic_ring_gets_no_triple_bonds(tmp_path):
     ):
         got = _all_atom(smiles, tmp_path, united=True)
         assert "#" not in got["smiles"], (smiles, got["smiles"])
-        assert got["num_heavy_atoms"] == _all_atom(smiles, tmp_path)["num_heavy_atoms"]
+        assert (
+            got["num_heavy_atoms"]
+            == _all_atom(smiles, tmp_path)["num_heavy_atoms"]
+        )
 
 
 def test_an_all_atom_aromatic_ring_stretched_by_the_frame_is_still_read():

@@ -183,7 +183,10 @@ def get_args(argv: Optional[List[str]] = None) -> Args:
     args = parser.parse_args(argv)
 
     if error := check_days(
-        args.lifetime_days, args.renew_within_days, args.old_grace_days, args.token_days
+        args.lifetime_days,
+        args.renew_within_days,
+        args.old_grace_days,
+        args.token_days,
     ):
         parser.error(error)
 
@@ -207,7 +210,9 @@ def get_args(argv: Optional[List[str]] = None) -> Args:
 
 
 # --------------------------------------------------
-def check_days(lifetime: int, renew_within: int, old_grace: int, token: int) -> Optional[str]:
+def check_days(
+    lifetime: int, renew_within: int, old_grace: int, token: int
+) -> Optional[str]:
     """Why these day counts are unsafe, or None
 
     Every string handed out must outlive the token that holds it:
@@ -276,7 +281,9 @@ def main() -> None:
     failed = renewed = 0
     start = time.monotonic()
 
-    with iRODSSession(irods_env_file=args.irods_env, ssl_context=ssl_context) as session:
+    with iRODSSession(
+        irods_env_file=args.irods_env, ssl_context=ssl_context
+    ) as session:
         for n, sim in enumerate(due, 1):
             outcome = renew(session, cur, sim, args, st.now_utc())
             if outcome.ok:
@@ -285,7 +292,9 @@ def main() -> None:
                     print(f"  {describe(sim)}: {outcome.message}", flush=True)
             else:
                 failed += 1
-                print(f"  FAILED {describe(sim)}: {outcome.message}", flush=True)
+                print(
+                    f"  FAILED {describe(sim)}: {outcome.message}", flush=True
+                )
 
             if n % 1000 == 0 or n == len(due):
                 elapsed = time.monotonic() - start
@@ -319,7 +328,9 @@ def due_where(sim_ids: List[int]) -> str:
 
 
 # --------------------------------------------------
-def count_due(cur, renew_before: datetime.datetime, sim_ids: List[int]) -> int:
+def count_due(
+    cur, renew_before: datetime.datetime, sim_ids: List[int]
+) -> int:
     """How many released simulations are due, before --limit"""
 
     cur.execute(
@@ -330,7 +341,9 @@ def count_due(cur, renew_before: datetime.datetime, sim_ids: List[int]) -> int:
 
 
 # --------------------------------------------------
-def find_due(cur, renew_before: datetime.datetime, limit: int, sim_ids: List[int]) -> List[Due]:
+def find_due(
+    cur, renew_before: datetime.datetime, limit: int, sim_ids: List[int]
+) -> List[Due]:
     """Released simulations whose ticket needs work, most urgent first
 
     Tickets that expire soonest come first (an expired one must not wait
@@ -361,7 +374,9 @@ def describe(sim: Due) -> str:
 
 
 # --------------------------------------------------
-def renew(session, cur, sim: Due, args: Args, now: datetime.datetime) -> Outcome:
+def renew(
+    session, cur, sim: Due, args: Args, now: datetime.datetime
+) -> Outcome:
     """Retire an old permanent ticket if there is one, then store a new one"""
 
     expires_at = sim.expires_at
@@ -376,7 +391,9 @@ def renew(session, cur, sim: Due, args: Args, now: datetime.datetime) -> Outcome
             # it as ended now, so the app replaces it even if step 2 fails.
             grace_end = now
         except Exception as e:
-            return Outcome(False, f"setting the old ticket's expiry: {describe_exc(e)}")
+            return Outcome(
+                False, f"setting the old ticket's expiry: {describe_exc(e)}"
+            )
 
         cur.execute(
             """
@@ -393,7 +410,9 @@ def renew(session, cur, sim: Due, args: Args, now: datetime.datetime) -> Outcome
     # 2. A new ticket, stored only if the row is as this run read it.
     new_end = now + datetime.timedelta(days=args.lifetime_days)
     try:
-        new = st.mint_read_ticket(session, st.sim_path(args.server, sim.id), new_end)
+        new = st.mint_read_ticket(
+            session, st.sim_path(args.server, sim.id), new_end
+        )
     except Exception as e:
         return Outcome(False, f"making the new ticket: {describe_exc(e)}")
 

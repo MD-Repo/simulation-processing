@@ -18,7 +18,10 @@ import shutil
 import struct
 import warnings
 import subprocess
+import numpy as np
 import parmed as pmd
+import atom_table
+import submitted_mmcif
 from subprocess import getstatusoutput
 from typing import NamedTuple
 
@@ -33,11 +36,17 @@ def get_args():
         description="Convert Amber/NAMD/CHARMM/GROMACS files to GROMACS format"
     )
     parser.add_argument("-t", "--top", required=True, help="Topology file")
-    parser.add_argument("-c", "--coord", help="Coordinate file (PDB/CRD)")
+    parser.add_argument(
+        "-c",
+        "--coord",
+        help="Coordinate file (PDB/CRD/GRO, or mmCIF: .cif/.mmcif, maybe .gz)",
+    )
     parser.add_argument("-f", "--traj", help="Trajectory file (NC/DCD/XTC)")
     parser.add_argument("-r", "--tpr", help="TPR file")
     parser.add_argument("-g", "--gmx", help="GMX exe")
-    parser.add_argument("-o", "--outdir", default="processed", help="Output directory")
+    parser.add_argument(
+        "-o", "--outdir", default="processed", help="Output directory"
+    )
     args = parser.parse_args()
 
     os.makedirs(args.outdir, exist_ok=True)
@@ -91,7 +100,10 @@ def generate_tpr_from_top(gro_file, top_file, outdir, gmx_path):
 
     verbose(f"Generating TPR file from {os.path.basename(top_file)}...")
     result = subprocess.run(
-        cmd, capture_output=True, text=True, cwd=os.path.dirname(top_file) or "."
+        cmd,
+        capture_output=True,
+        text=True,
+        cwd=os.path.dirname(top_file) or ".",
     )
 
     if result.returncode == 0 and os.path.isfile(tpr_path):
@@ -175,15 +187,210 @@ def find_matching_struct_for_top(base_files: list[str], ext: str):
 
 
 # --------------------------------------------------
+# A trajectory saved without its water (simulation-processing#79)
+#
+# Submitters often save a GROMACS trajectory without the water, so it holds
+# fewer atoms than the .tpr. Until #79 the bash script handled that with a
+# make_ndx group numbered over the .tpr and applied to the trajectory, which
+# is numbered over its own atoms: trjconv failed when water was not the last
+# block, and otherwise full.xtc lost the ions and lipids the submitter kept,
+# or paired coordinates with the wrong atoms. Now the atoms the trajectory
+# holds are found here, a .tpr of exactly those atoms is written, and every
+# later step uses it, so all numbering is the trajectory's.
+
+# A bond longer than this in frame 1 (nearest periodic image) means the
+# trajectory's atoms are not the topology's
+LONG_BOND = 3.0
+# More than this share of long bonds refuses the trajectory
+MAX_LONG_BONDS = 0.01
+
+
+def trajectory_atom_count(path):
+    """The number of atoms in a trajectory file, read by MDAnalysis."""
+    import MDAnalysis as mda
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        reader = mda.coordinates.core.get_reader_for(path)(path)
+        try:
+            return reader.n_atoms
+        finally:
+            reader.close()
+
+
+def kept_atom_choices(resnames):
+    """The atom sets a submitter may have kept, most likely first: the .tpr
+    without water, then also without ions, then also without lipids. Each
+    is (what was left out, 0-based atom indices in .tpr order)."""
+    water = set(KNOWN_WATER)
+    ions = water | set(KNOWN_IONS)
+    lipids = ions | set(KNOWN_LIPIDS)
+    for label, drop in (
+        ("water", water),
+        ("water and ions", ions),
+        ("water, ions and lipids", lipids),
+    ):
+        yield label, [i for i, r in enumerate(resnames) if r not in drop]
+
+
+def long_bond_share(universe):
+    """The share of the topology's bonds longer than LONG_BOND in the
+    current frame, measured to the nearest periodic image when there is a
+    box; None when the topology has no bonds."""
+    from MDAnalysis.lib.distances import calc_bonds
+
+    try:
+        bonds = universe.bonds.indices
+    except Exception:
+        return None
+    if len(bonds) == 0:
+        return None
+    pos = universe.atoms.positions
+    box = universe.dimensions
+    if box is None or not usable_box(list(box)):
+        box = None
+    lengths = calc_bonds(pos[bonds[:, 0]], pos[bonds[:, 1]], box=box)
+    return float((lengths > LONG_BOND).sum()) / len(lengths)
+
+
+def match_tpr_to_trajectory(tpr_file, trajectory_file, outdir, gmx_path):
+    """The .tpr to process `trajectory_file` with: `tpr_file` itself when
+    the atom counts agree, else a .tpr of exactly the atoms the trajectory
+    holds, written to `outdir`. Exits with the reason when no such set of
+    atoms can be found, or frame 1 does not fit it."""
+    import MDAnalysis as mda
+
+    try:
+        n_traj = trajectory_atom_count(trajectory_file)
+    except Exception as e:
+        warn(
+            f"Could not count the atoms of {os.path.basename(trajectory_file)}: {e}"
+        )
+        return tpr_file
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        u = mda.Universe(tpr_file)
+    n_top = len(u.atoms)
+    name = os.path.basename(trajectory_file)
+    if n_traj == n_top:
+        return tpr_file
+    if n_traj > n_top:
+        sys.exit(
+            f"{name} has {n_traj} atoms, more than the {n_top} of "
+            f"{os.path.basename(tpr_file)}"
+        )
+
+    tried = []
+    for label, keep in kept_atom_choices([str(r) for r in u.atoms.resnames]):
+        tried.append(f"without {label} {len(keep)}")
+        if len(keep) == n_traj:
+            break
+    else:
+        sys.exit(
+            f"{name} has {n_traj} atoms and {os.path.basename(tpr_file)} "
+            f"{n_top}; no set of the .tpr's atoms has that many ("
+            + ", ".join(tried)
+            + "). Upload a trajectory with every atom, or the .tpr it was "
+            "written with."
+        )
+
+    ndx = os.path.join(outdir, "trajectory_atoms.ndx")
+    with open(ndx, "w") as fh:
+        fh.write("[ trajectory_atoms ]\n")
+        for start in range(0, len(keep), 15):
+            fh.write(
+                " ".join(str(i + 1) for i in keep[start : start + 15]) + "\n"
+            )
+    reduced = os.path.join(outdir, "trajectory_atoms.tpr")
+    rv = subprocess.run(
+        [gmx_path, "convert-tpr", "-s", tpr_file, "-n", ndx, "-o", reduced],
+        input="0\n",
+        capture_output=True,
+        text=True,
+    )
+    if rv.returncode != 0 or not os.path.isfile(reduced):
+        sys.exit(
+            f"gmx convert-tpr could not write {reduced}: {rv.stderr[-2000:]}"
+        )
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        r = mda.Universe(reduced, trajectory_file)
+    share = long_bond_share(r)
+    if share is not None and share > MAX_LONG_BONDS:
+        sys.exit(
+            f"{name} has the atom count of {os.path.basename(tpr_file)} "
+            f"without {label} ({n_traj}), but {share:.0%} of its bonds are "
+            f"longer than {LONG_BOND} A in frame 1, so its atoms are not those"
+        )
+    verbose(
+        f"{name} holds {n_traj} of the {n_top} atoms of "
+        f"{os.path.basename(tpr_file)} (without {label}); processing with "
+        f"{os.path.basename(reduced)}"
+    )
+    return reduced
+
+
+# --------------------------------------------------
+def prepare_coordinates(coordinate_file, fmt, outdir):
+    """The coordinate file every path below can read; an mmCIF is converted.
+
+    A PDB, GRO or CRD is returned as it is. A submitted mmCIF (mdrepo-rs#141
+    part 1) is decompressed and given the auth_* columns ParmEd reads names
+    from (see submitted_mmcif), which is all cpptraj and ParmEd need on the
+    AMBER and NAMD paths. GROMACS cannot read an mmCIF at all -- not grompp,
+    not editconf -- so on that path it becomes a .gro, which grompp takes as
+    -c and write_gromacs_bash copies to full.gro, exactly as it would a
+    submitted .gro. A .gro holds every coordinate a PDB cannot (nm, 8.3f, to
+    9999.999 nm), which is the point of accepting the mmCIF.
+
+    Raises ValueError when the mmCIF cannot be used: it names the file, and
+    failing here is better than every path below failing in its own way.
+    """
+
+    if not submitted_mmcif.is_mmcif(coordinate_file):
+        return coordinate_file
+
+    prepared, added, notes = submitted_mmcif.prepare(coordinate_file, outdir)
+    changes = notes + (
+        ["filled " + ", ".join(added) + " for ParmEd"] if added else []
+    )
+    if changes:
+        verbose(f"{os.path.basename(coordinate_file)}: " + "; ".join(changes))
+    if fmt != "gromacs":
+        return prepared
+
+    gro = os.path.join(outdir, "submitted_structure.gro")
+    save_gro(pmd.load_file(prepared), gro)
+    verbose(
+        f"Wrote {os.path.basename(gro)} from {os.path.basename(coordinate_file)}"
+    )
+    return gro
+
+
+# --------------------------------------------------
 def main():
     """LFG"""
 
     args = get_args()
     fmt = detect_format(args.top, args.tpr)
     topology_file = args.top
-    coordinate_file = args.coord
+    try:
+        coordinate_file = prepare_coordinates(args.coord, fmt, args.outdir)
+    except Exception as e:
+        sys.exit(f"Cannot use the structure file {args.coord}: {e}")
     trajectory_file = args.traj
     tpr_file = args.tpr
+    # A .tpr given as the topology is the .tpr: mdr-process passes the
+    # submitted topology as --top and never --tpr, so without this a
+    # .tpr upload got no atom tables (mdrepo-rs#141) and was never matched
+    # to a water-free trajectory (#79)
+    if (
+        not tpr_file
+        and topology_file
+        and topology_file.lower().endswith(".tpr")
+    ):
+        tpr_file = topology_file
 
     if fmt == "gromacs":
         verbose("Detected GROMACS files. Running GROMACS workflow...")
@@ -199,7 +406,9 @@ def main():
                     topology_file, top_file, args.outdir, gmx_path
                 )
                 if not tpr_file:
-                    warn("Could not generate TPR file. Some operations may fail.")
+                    warn(
+                        "Could not generate TPR file. Some operations may fail."
+                    )
             else:
                 warn("No TPR provided and no matching .top file found.")
         elif not tpr_file and topology_file.endswith(".top"):
@@ -236,11 +445,23 @@ def main():
                         struct_file, topology_file, args.outdir, gmx_path
                     )
                     if not tpr_file:
-                        warn("Could not generate TPR file. Some operations may fail.")
+                        warn(
+                            "Could not generate TPR file. Some operations may fail."
+                        )
                 else:
                     warn(
                         "No TPR, GRO or PDB found alongside .top file. Some operations may fail."
                     )
+
+        if tpr_file and trajectory_file:
+            matched = match_tpr_to_trajectory(
+                tpr_file, trajectory_file, args.outdir, gmx_path
+            )
+            if matched != tpr_file:
+                # The submitted structure still holds every atom; full.gro
+                # comes from the matched .tpr instead
+                tpr_file = matched
+                coordinate_file = None
 
         lipid_present = detect_lipids_gromacs(
             topology_file, tpr_file, args.outdir, gmx_path
@@ -260,6 +481,7 @@ def main():
         if rv == 0:
             verbose("GROMACS processing completed.")
             label_gromacs_pdbs(args.outdir, lipid_present)
+            write_gromacs_atom_tables(tpr_file, args.outdir, lipid_present)
         else:
             sys.exit(f"Failed to run '{bash_script}':\n{out}")
 
@@ -417,7 +639,9 @@ def trajectory_has_time_axis(cpptraj_output):
             # Split on periods as well as commas: some formats end the list
             # with a period ("with coordinates, time."), which would otherwise
             # leave the last field as "time." and never match.
-            fields = [f.strip() for f in contents.replace(".", ",").split(",")]
+            fields = [
+                f.strip() for f in contents.replace(".", ",").split(",")
+            ]
             return "time" in fields
     return None
 
@@ -759,7 +983,14 @@ def bounding_box(structure):
     if coords is None:
         return None
     extent = coords.max(axis=0) - coords.min(axis=0) + 5.0
-    return [float(extent[0]), float(extent[1]), float(extent[2]), 90.0, 90.0, 90.0]
+    return [
+        float(extent[0]),
+        float(extent[1]),
+        float(extent[2]),
+        90.0,
+        90.0,
+        90.0,
+    ]
 
 
 def keep_mask(structure, strip_residues):
@@ -809,7 +1040,9 @@ def check_gro(path, expected_atoms):
         lines = fh.read().splitlines()
 
     if len(lines) < 3:
-        raise ValueError(f"{path}: {len(lines)} lines, too short to be a .gro")
+        raise ValueError(
+            f"{path}: {len(lines)} lines, too short to be a .gro"
+        )
 
     try:
         declared = int(lines[1].strip())
@@ -837,11 +1070,17 @@ def check_gro(path, expected_atoms):
     if present != declared:
         raise ValueError(
             f"{path}: declares {declared} atoms, holds {present} atom lines"
-            + ("" if lengths is not None else ", and its last line is not a box")
+            + (
+                ""
+                if lengths is not None
+                else ", and its last line is not a box"
+            )
         )
 
     if lengths is None:
-        raise ValueError(f"{path}: last line is {lines[-1]!r}, not a box line")
+        raise ValueError(
+            f"{path}: last line is {lines[-1]!r}, not a box line"
+        )
     if not all(abs(v) > 1e-6 for v in lengths):
         raise ValueError(f"{path}: box line has a zero length: {lengths}")
 
@@ -1045,7 +1284,222 @@ def generate_group_string(ions, lipids=None):
 
 
 # --------------------------------------------------
-def process_amber_trajectory(topology_file, coordinate_file, trajectory_file, outdir):
+def is_pdb(path):
+    """True for a file named as a PDB (.pdb or .ent, any case)."""
+
+    return bool(path) and path.lower().endswith((".pdb", ".ent"))
+
+
+def pdb_coordinates(path):
+    """The coordinates and box of a PDB file, read by column and nothing else.
+
+    Returns (coordinates, box): an N x 3 list of floats in file order from
+    the first model, and the CRYST1 cell as [a, b, c, alpha, beta, gamma]
+    (None without a CRYST1 line).
+
+    Only columns 31-54 of ATOM/HETATM lines and the CRYST1 line are read.
+    Atom serials, names, residue names and numbers and chain IDs are not, so
+    serials past 99,999, residue numbers that wrap at 9,999, a missing chain
+    ID or a 5-letter residue name do not matter (mdrepo-rs#141 decision 2:
+    from a submitted PDB we take only coordinates; the rest comes from the
+    topology). ParmEd's PDB reader keys atoms on the raw residue number and
+    refuses a wrapped file with "Coordinate mismatch in model 1"
+    (simulation-processing#73).
+
+    Raises ValueError naming the file and line when a coordinate is not a
+    number in its columns (`********`, a shifted column) or there are no
+    atoms.
+    """
+
+    coords, box = [], None
+    with open(path) as fh:
+        for lineno, line in enumerate(fh, 1):
+            record = line[:6]
+            if record in ("ATOM  ", "HETATM"):
+                try:
+                    coords.append(
+                        [
+                            float(line[30:38]),
+                            float(line[38:46]),
+                            float(line[46:54]),
+                        ]
+                    )
+                except ValueError:
+                    raise ValueError(
+                        f"{os.path.basename(path)} line {lineno}: "
+                        f"coordinates not numbers in columns 31-54: {line[30:54]!r}"
+                    ) from None
+            elif record == "CRYST1" and box is None and not coords:
+                try:
+                    box = [
+                        float(line[6:15]),
+                        float(line[15:24]),
+                        float(line[24:33]),
+                        float(line[33:40]),
+                        float(line[40:47]),
+                        float(line[47:54]),
+                    ]
+                except ValueError:
+                    box = None
+            elif record == "ENDMDL" and coords:
+                break
+    if not coords:
+        raise ValueError(f"{os.path.basename(path)}: no ATOM or HETATM lines")
+    return coords, box
+
+
+def read_coordinates(path):
+    """(coordinates, box) of a coordinate file: a PDB by column
+    (pdb_coordinates), anything else (mmCIF, crd, rst7) through ParmEd.
+
+    The coordinates are one (atoms, 3) array. ParmEd gives a structure
+    (mmCIF, gro) as (atoms, 3) but a coordinate file (CHARMM .crd/.cor,
+    AMBER .rst7/.ncrst) as (frames, atoms, 3), one frame; taken whole, its
+    length was the frame count, 1, never the atom count, so the NAMD path
+    set no coordinates and wrote no full.gro (MDR00022148, a .psf + .cor,
+    since a58c03d)."""
+
+    if is_pdb(path):
+        return pdb_coordinates(path)
+    f = pmd.load_file(path)
+    xyz = getattr(f, "coordinates", None)
+    if xyz is None:
+        raise ValueError(f"{os.path.basename(path)} has no coordinates")
+    xyz = np.asarray(xyz, dtype=float)
+    if xyz.ndim == 3:
+        if xyz.shape[0] < 1:
+            raise ValueError(f"{os.path.basename(path)} has no frames")
+        xyz = xyz[0]
+    if xyz.ndim != 2 or xyz.shape[1] != 3:
+        raise ValueError(
+            f"{os.path.basename(path)}: coordinates of shape {xyz.shape}"
+        )
+    return xyz, getattr(f, "box", None)
+
+
+# --------------------------------------------------
+def write_atom_tables(structure, outdir, has_lipid):
+    """Write full.atoms.tsv and minimal.atoms.tsv (and minimal_lipid.atoms.tsv
+    with lipids) from the topology, for each .xtc that exists, and compare
+    each with its .pdb (mdrepo-rs#141 part 2). Nothing reads the tables yet,
+    so a failure or a difference is a warning, never a failed run."""
+    variants = {}
+    for prefix, strip in (
+        ("full", None),
+        ("minimal", set(KNOWN_WATER + KNOWN_IONS + KNOWN_LIPIDS)),
+        ("minimal_lipid", set(KNOWN_WATER + KNOWN_IONS)),
+    ):
+        if prefix == "minimal_lipid" and not has_lipid:
+            continue
+        if os.path.isfile(os.path.join(outdir, f"{prefix}.xtc")):
+            variants[prefix] = strip
+    if structure is None or not variants:
+        return
+    try:
+        found = atom_table.write_tables(structure, outdir, variants)
+    except Exception as e:
+        warn(f"Could not write the atom tables: {e}")
+        return
+    report_atom_tables(found)
+
+
+def report_atom_tables(found):
+    for prefix, diffs in found.items():
+        if diffs:
+            warn(
+                f"{prefix}.atoms.tsv and {prefix}.pdb differ: "
+                + "; ".join(diffs)
+            )
+        else:
+            verbose(f"Wrote {prefix}.atoms.tsv")
+
+
+def last_ndx_group(path, choose=None):
+    """The atom numbers of the last group of the index file at `path` (the
+    one make_ndx just added, as the bash takes it), or of the last group
+    whose name `choose` accepts. None when there is no such group."""
+    groups = atom_table.read_ndx(path)
+    if choose is not None:
+        groups = [g for g in groups if choose(g[0])]
+    return groups[-1][1] if groups else None
+
+
+def gromacs_atom_variants(outdir, top_atoms, lipid_present):
+    """Which atoms each GROMACS output holds, as write_tables wants them,
+    taken from the index files the bash script used, so the tables hold
+    exactly the atoms gmx wrote. Raises ValueError when they cannot be
+    known."""
+    xtc_atoms = xtc_atom_count(os.path.join(outdir, "full.xtc"))
+    prestripped = xtc_atoms < top_atoms
+    if xtc_atoms > top_atoms:
+        raise ValueError(
+            f"full.xtc has {xtc_atoms} atoms, the .tpr {top_atoms}"
+        )
+    variants = {"full": None}
+    if prestripped:
+        # write_gromacs_bash: full.xtc is the last group of
+        # index_prestripped.ndx, numbered over the .tpr
+        full = last_ndx_group(os.path.join(outdir, "index_prestripped.ndx"))
+        if full is None or len(full) != xtc_atoms:
+            raise ValueError(
+                f"full.xtc has {xtc_atoms} atoms, its index group "
+                f"{0 if full is None else len(full)}"
+            )
+        variants["full"] = full
+    # write_minimal_commands: the last group of index_minimal.ndx, numbered
+    # over $STRUCT_REF, which holds full.xtc's atoms
+    ndx = os.path.join(outdir, "index_minimal.ndx")
+    if os.path.isfile(os.path.join(outdir, "minimal.xtc")) and os.path.isfile(
+        ndx
+    ):
+        minimal = last_ndx_group(ndx)
+        if minimal is not None:
+            variants["minimal"] = minimal
+    # LIPID_GROUP in write_gromacs_bash: the last group of index.ndx whose
+    # name has a "!" and no "Water". index.ndx is numbered over the .tpr,
+    # so it only describes full.xtc's atoms when nothing was stripped.
+    ndx = os.path.join(outdir, "index.ndx")
+    if (
+        lipid_present
+        and not prestripped
+        and os.path.isfile(os.path.join(outdir, "minimal_lipid.xtc"))
+        and os.path.isfile(ndx)
+    ):
+        lipid = last_ndx_group(
+            ndx, lambda name: "Water" not in name and "!" in name
+        )
+        if lipid is not None:
+            variants["minimal_lipid"] = lipid
+    return variants
+
+
+def write_gromacs_atom_tables(tpr_file, outdir, lipid_present):
+    """The GROMACS counterpart of write_atom_tables: the topology is the
+    .tpr, read with MDAnalysis (ParmEd cannot read one). Without a .tpr the
+    only topology is the submitted structure itself, so no table."""
+    if not os.path.isfile(os.path.join(outdir, "full.xtc")):
+        return
+    if not tpr_file or not os.path.isfile(tpr_file):
+        verbose("No .tpr, so no atom tables")
+        return
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            u, residues = atom_table.read_tpr(tpr_file)
+        variants = gromacs_atom_variants(outdir, len(u.atoms), lipid_present)
+        found = atom_table.write_tables(
+            atom_table.from_universe(u, residues), outdir, variants
+        )
+    except Exception as e:
+        warn(f"Could not write the atom tables: {e}")
+        return
+    report_atom_tables(found)
+
+
+# --------------------------------------------------
+def process_amber_trajectory(
+    topology_file, coordinate_file, trajectory_file, outdir
+):
     """Process Amber trajectory files to generate full and minimal variants"""
 
     if trajectory_file:
@@ -1084,7 +1538,9 @@ def process_amber_trajectory(topology_file, coordinate_file, trajectory_file, ou
     # This output used to go to /dev/null. It is the only place the source
     # trajectory is read before conversion rewrites its timing, so it is the
     # one chance to see whether it carries a time axis at all.
-    _, frame0_out = run_cpptraj(cppin_frame0, "frame0 extraction", fatal=False)
+    _, frame0_out = run_cpptraj(
+        cppin_frame0, "frame0 extraction", fatal=False
+    )
     report_time_axis(trajectory_has_time_axis(frame0_out))
 
     # Recovered from the source header, not from cpptraj's report, because
@@ -1099,12 +1555,28 @@ def process_amber_trajectory(topology_file, coordinate_file, trajectory_file, ou
     structure = None
     try:
         # Use the trajectory-extracted PDB which matches the topology
-        if os.path.isfile(traj_pdb):
-            structure = pmd.load_file(topology_file, xyz=traj_pdb)
-        elif coordinate_file:
-            structure = pmd.load_file(topology_file, xyz=coordinate_file)
+        xyz_source = (
+            traj_pdb
+            if os.path.isfile(traj_pdb)
+            else coordinate_file if coordinate_file else None
+        )
+        if xyz_source and not is_pdb(xyz_source):
+            # rst7/inpcrd/mmCIF: ParmEd as before (it also takes velocities)
+            structure = pmd.load_file(topology_file, xyz=xyz_source)
         else:
             structure = pmd.load_file(topology_file)
+        if xyz_source and is_pdb(xyz_source):
+            # A PDB gives coordinates and box only (simulation-processing#73):
+            # the prmtop owns every name and number
+            xyz, box = pdb_coordinates(xyz_source)
+            if len(xyz) != len(structure.atoms):
+                raise ValueError(
+                    f"{os.path.basename(xyz_source)} has {len(xyz)} atoms, "
+                    f"the topology {len(structure.atoms)}"
+                )
+            structure.coordinates = xyz
+            if box is not None:
+                structure.box = box
         verbose("Loaded structure with parmed for .gro generation.")
     except (ValueError, Exception) as e:
         structure = None
@@ -1152,10 +1624,14 @@ def process_amber_trajectory(topology_file, coordinate_file, trajectory_file, ou
     minimal_xtc = os.path.join(outdir, "minimal.xtc")
     minimal_pdb = os.path.join(outdir, "minimal.pdb")
     minimal_gro = os.path.join(outdir, "minimal.gro")
-    strip_mask_minimal = ":" + ",".join(KNOWN_WATER + KNOWN_IONS + KNOWN_LIPIDS)
+    strip_mask_minimal = ":" + ",".join(
+        KNOWN_WATER + KNOWN_IONS + KNOWN_LIPIDS
+    )
 
     if not all(map(file_exists, [minimal_xtc, minimal_pdb])):
-        verbose("Generating minimal trajectory (strip water, ions, lipids)...")
+        verbose(
+            "Generating minimal trajectory (strip water, ions, lipids)..."
+        )
         process_stripped_trajectory(
             topology_file,
             trajectory_file,
@@ -1206,7 +1682,9 @@ def process_amber_trajectory(topology_file, coordinate_file, trajectory_file, ou
                 # Strip water and ions only (keep lipids) using efficient selection
                 strip_residues = set(KNOWN_WATER + KNOWN_IONS)
                 # Select atoms to keep (not in strip list)
-                minlip_struct = structure[keep_mask(structure, strip_residues)]
+                minlip_struct = structure[
+                    keep_mask(structure, strip_residues)
+                ]
                 save_gro(minlip_struct, minlip_gro)
                 verbose("Generated minimal_lipid.gro")
             except Exception as e:
@@ -1214,9 +1692,13 @@ def process_amber_trajectory(topology_file, coordinate_file, trajectory_file, ou
     else:
         verbose("No lipids detected; skipping minimal_lipid trajectory.")
 
+    write_atom_tables(structure, outdir, has_lipid)
+
 
 # --------------------------------------------------
-def process_namd_trajectory(topology_file, coordinate_file, trajectory_file, outdir):
+def process_namd_trajectory(
+    topology_file, coordinate_file, trajectory_file, outdir
+):
     """Process NAMD trajectory files (PSF topology) to generate full and minimal variants"""
 
     # For NAMD, we use cpptraj directly since pytraj may have issues with PSF
@@ -1314,17 +1796,14 @@ def process_namd_trajectory(topology_file, coordinate_file, trajectory_file, out
             else traj_pdb
         )
         if coord_source and os.path.isfile(coord_source):
-            coords = pmd.load_file(coord_source)
-            coord_natoms = (
-                len(coords.atoms)
-                if hasattr(coords, "atoms")
-                else getattr(coords, "natom", None)
-            )
+            # Coordinates and box only: the psf owns every name and number
+            xyz, coord_box = read_coordinates(coord_source)
+            coord_natoms = len(xyz)
             if coord_natoms == len(full_structure.atoms):
-                full_structure.coordinates = coords.coordinates
+                full_structure.coordinates = xyz
                 # Copy box information from coordinate file if available
-                if hasattr(coords, "box") and coords.box is not None:
-                    full_structure.box = coords.box
+                if coord_box is not None:
+                    full_structure.box = coord_box
                 # If no box in coord file but we have box from trajectory, use that
                 elif box_info is not None:
                     full_structure.box = box_info
@@ -1334,7 +1813,8 @@ def process_namd_trajectory(topology_file, coordinate_file, trajectory_file, out
                 )
         # Set box from trajectory if structure still has no box
         if (
-            full_structure.box is None or all(v == 0 for v in full_structure.box[:3])
+            full_structure.box is None
+            or all(v == 0 for v in full_structure.box[:3])
         ) and box_info is not None:
             full_structure.box = box_info
     except (ValueError, Exception) as e:
@@ -1366,7 +1846,9 @@ def process_namd_trajectory(topology_file, coordinate_file, trajectory_file, out
         run_cpptraj(cppin_full, "full")
         fix_pdb_element_symbols(full_pdb)
     elif not trajectory_file:
-        verbose("No trajectory file provided, skipping full trajectory generation...")
+        verbose(
+            "No trajectory file provided, skipping full trajectory generation..."
+        )
     else:
         verbose("Full trajectory files already exist, skipping...")
 
@@ -1382,10 +1864,16 @@ def process_namd_trajectory(topology_file, coordinate_file, trajectory_file, out
     minimal_xtc = os.path.join(outdir, "minimal.xtc")
     minimal_pdb = os.path.join(outdir, "minimal.pdb")
     minimal_gro = os.path.join(outdir, "minimal.gro")
-    strip_mask_minimal = ":" + ",".join(KNOWN_WATER + KNOWN_IONS + KNOWN_LIPIDS)
+    strip_mask_minimal = ":" + ",".join(
+        KNOWN_WATER + KNOWN_IONS + KNOWN_LIPIDS
+    )
 
-    if trajectory_file and not all(map(file_exists, [minimal_xtc, minimal_pdb])):
-        verbose("Generating minimal trajectory (strip water, ions, lipids)...")
+    if trajectory_file and not all(
+        map(file_exists, [minimal_xtc, minimal_pdb])
+    ):
+        verbose(
+            "Generating minimal trajectory (strip water, ions, lipids)..."
+        )
         process_stripped_trajectory(
             topology_file,
             trajectory_file,
@@ -1407,7 +1895,9 @@ def process_namd_trajectory(topology_file, coordinate_file, trajectory_file, out
             # Strip water, ions, and lipids from structure using efficient selection
             strip_residues = set(KNOWN_WATER + KNOWN_IONS + KNOWN_LIPIDS)
             # Select atoms to keep (not in strip list)
-            minimal_struct = full_structure[keep_mask(full_structure, strip_residues)]
+            minimal_struct = full_structure[
+                keep_mask(full_structure, strip_residues)
+            ]
             save_gro(minimal_struct, minimal_gro)
             verbose("Generated minimal.gro")
         except Exception as e:
@@ -1439,7 +1929,9 @@ def process_namd_trajectory(topology_file, coordinate_file, trajectory_file, out
                 # Strip water and ions only (keep lipids) using efficient selection
                 strip_residues = set(KNOWN_WATER + KNOWN_IONS)
                 # Select atoms to keep (not in strip list)
-                minlip_struct = full_structure[keep_mask(full_structure, strip_residues)]
+                minlip_struct = full_structure[
+                    keep_mask(full_structure, strip_residues)
+                ]
                 save_gro(minlip_struct, minlip_gro)
                 verbose("Generated minimal_lipid.gro")
             except Exception as e:
@@ -1450,6 +1942,9 @@ def process_namd_trajectory(topology_file, coordinate_file, trajectory_file, out
         )
     else:
         verbose("No lipids detected; skipping minimal_lipid trajectory.")
+
+    if trajectory_file:
+        write_atom_tables(full_structure, outdir, has_lipid)
 
 
 # --------------------------------------------------
@@ -1569,7 +2064,9 @@ def copy_pdb_columns(source_pdb, target_pdb, chain_id=True, element=True):
         new_element = src_line[76:78].strip() if element else None
         if new_element == "":
             new_element = None
-        new_line = _with_columns(line, chain_id=new_chain, element=new_element)
+        new_line = _with_columns(
+            line, chain_id=new_chain, element=new_element
+        )
         if new_line != line:
             changed += 1
         out.append(new_line)
@@ -1669,14 +2166,21 @@ def label_gromacs_pdbs(outdir, lipid_present):
 
     full_pdb = os.path.join(outdir, "full.pdb")
     fix_halogen_elements(full_pdb)
-    for name in ["minimal.pdb"] + (["minimal_lipid.pdb"] if lipid_present else []):
+    for name in ["minimal.pdb"] + (
+        ["minimal_lipid.pdb"] if lipid_present else []
+    ):
         copy_pdb_columns(full_pdb, os.path.join(outdir, name))
 
 
 # --------------------------------------------------
 def write_fit_commands(f, prefix):
     """The bash that fits $OUTDIR/<prefix>_temp.xtc onto the rotated
-    $OUTDIR/<prefix>.pdb and writes $OUTDIR/<prefix>.xtc.
+    $OUTDIR/<prefix>.g96 and writes $OUTDIR/<prefix>.xtc.
+
+    The reference is a .g96, not the PDB (mdrepo-rs#141): it holds every
+    atom, name and coordinate the PDB may not fit. GROMACS
+    guesses masses from atom names for any structure file, so the fit is the
+    one it did on the PDB.
 
     GROMACS fits first, weighting by mass. It reads masses for a PDB from its
     own atom-name database, so any atom it does not know stops it: Martini
@@ -1684,18 +2188,20 @@ def write_fit_commands(f, prefix):
     CYZ residue) both end in "Masses were requested, but for some atom(s)
     masses could not be found" (#32). The masses are in the input .tpr, but a
     .tpr carries its own coordinates, so fitting onto one would lose the
-    principal-axis orientation minimal.pdb was rotated to.
+    principal-axis orientation the reference was rotated to.
 
     So on that error only, fit_xtc.py does the same fit onto the same rotated
     reference, weighting every atom equally and leaving boxes and times as
     GROMACS does. Any other GROMACS failure still stops the script. Expects
     GMX and OUTDIR set."""
 
-    ref = f"$OUTDIR/{prefix}.pdb"
+    ref = f"$OUTDIR/{prefix}.g96"
     temp = f"$OUTDIR/{prefix}_temp.xtc"
     out = f"$OUTDIR/{prefix}.xtc"
     log = f"$OUTDIR/{prefix}_fit.log"
-    fitter = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fit_xtc.py")
+    fitter = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "fit_xtc.py"
+    )
     f.write("set +e\n")
     f.write(
         f"$GMX trjconv -s {ref} -f {temp} -o {out} -fit rot+trans "
@@ -1719,9 +2225,54 @@ def write_fit_commands(f, prefix):
 
 
 # --------------------------------------------------
+def write_rotated_reference_commands(f, prefix, index, group, princ):
+    """The bash that writes $OUTDIR/<prefix>.g96, the fit reference, and
+    $OUTDIR/<prefix>.pdb from it: frame 1 of $OUTDIR/full.xtc, the index
+    group <group> of <index>, rotated to its principal axes and then 90°
+    about Z (longest axis vertical).
+
+    The frame comes from full.xtc, not full.pdb (mdrepo-rs#141): no step
+    reads a PDB, so a system the PDB cannot hold (over 99,999 atoms,
+    coordinates past its columns, names past 4 characters) still gets a
+    minimal trajectory. It is written as a .gro (names kept; full.xtc holds
+    no more than its 0.001 nm) and rotated into .g96 files, which keep
+    GROMACS's own single-precision result of the rotation (a .gro would
+    round it to 0.01 Å; the PDB rounded it to 0.001 Å, and overflows past
+    9,999.999 Å or below -999.999 Å). A frame index file picks frame 1 by
+    position, where `-dump 0` picks the frame nearest t = 0.
+
+    The PDB is an output only, as it was written before: the same editconf
+    on the same coordinates, so the same file. Expects GMX, OUTDIR and
+    STRUCT_REF set."""
+
+    f.write("printf '[ frames ]\\n1\\n' > $OUTDIR/first_frame.ndx\n")
+    f.write(
+        f"echo '[*] Writing {prefix}_temp.gro from frame 1 of full.xtc'\n"
+    )
+    f.write(
+        f"$GMX trjconv -s $STRUCT_REF -f $OUTDIR/full.xtc -n {index} "
+        f"-o $OUTDIR/{prefix}_temp.gro -fr $OUTDIR/first_frame.ndx <<EOF\n"
+    )
+    f.write(f"{group}\nEOF\n\n")
+    f.write(f"echo '[*] Rotating {prefix} to principal components'\n")
+    f.write(
+        f"echo 1 | $GMX editconf -f $OUTDIR/{prefix}_temp.gro "
+        f"-o $OUTDIR/{princ}.g96 -princ >/dev/null 2>&1\n"
+    )
+    f.write(
+        f"$GMX editconf -f $OUTDIR/{princ}.g96 "
+        f"-o $OUTDIR/{prefix}.g96 -rotate 0 0 90 >/dev/null 2>&1\n"
+    )
+    f.write(
+        f"$GMX editconf -f $OUTDIR/{prefix}.g96 "
+        f"-o $OUTDIR/{prefix}.pdb >/dev/null 2>&1\n\n"
+    )
+
+
+# --------------------------------------------------
 def write_minimal_commands(f, outdir, lipid_present):
     """The bash that writes minimal.pdb, minimal.xtc and minimal.gro from
-    $STRUCT_REF (full.pdb) and $OUTDIR/full.xtc: every atom but water, the
+    $STRUCT_REF (names) and $OUTDIR/full.xtc: every atom but water, the
     stripped ions (and lipids), rotated to principal axes, the trajectory
     fitted on it. write_gromacs_bash and rebuild_minimal.py (MISATO's minimal
     files, which lost their MOL ligand 2025-10-14..2026-04-29: #30) both use
@@ -1741,20 +2292,32 @@ def write_minimal_commands(f, outdir, lipid_present):
     f.write("fi\n\n")
 
     if lipid_present:
-        f.write("echo '[*] Creating index groups for minimal (protein-only)'\n")
-        f.write("$GMX make_ndx -f $STRUCT_REF -o $OUTDIR/index_minimal.ndx <<EOF\n")
+        f.write(
+            "echo '[*] Creating index groups for minimal (protein-only)'\n"
+        )
+        f.write(
+            "$GMX make_ndx -f $STRUCT_REF -o $OUTDIR/index_minimal.ndx <<EOF\n"
+        )
         f.write(
             f'$BASE_GROUP_NUM & !r {" ".join(KNOWN_IONS + KNOWN_LIPIDS)}\nq\nEOF\n\n'
         )
     else:
-        f.write("echo '[*] Creating index groups (protein-only, no lipids)'\n")
-        f.write("$GMX make_ndx -f $STRUCT_REF -o $OUTDIR/index_minimal.ndx <<EOF\n")
+        f.write(
+            "echo '[*] Creating index groups (protein-only, no lipids)'\n"
+        )
+        f.write(
+            "$GMX make_ndx -f $STRUCT_REF -o $OUTDIR/index_minimal.ndx <<EOF\n"
+        )
         f.write(f'$BASE_GROUP_NUM & !r {" ".join(KNOWN_IONS)}\nq\nEOF\n\n')
 
     # Extract protein-only trajectory (temp)
     # Get the last group number from the index file (the one we just created)
-    f.write("echo '[*] Extracting protein-only trajectory (minimal_temp.xtc)'\n")
-    f.write("MINIMAL_GROUP_NUM=$(grep -c '\\[ .* \\]' $OUTDIR/index_minimal.ndx)\n")
+    f.write(
+        "echo '[*] Extracting protein-only trajectory (minimal_temp.xtc)'\n"
+    )
+    f.write(
+        "MINIMAL_GROUP_NUM=$(grep -c '\\[ .* \\]' $OUTDIR/index_minimal.ndx)\n"
+    )
     f.write(
         "MINIMAL_GROUP_NUM=$((MINIMAL_GROUP_NUM - 1))  # Groups are 0-indexed\n"
     )
@@ -1764,23 +2327,12 @@ def write_minimal_commands(f, outdir, lipid_present):
     )
     f.write("$MINIMAL_GROUP_NUM\nEOF\n\n")
 
-    # Extract protein-only structure (temp)
-    f.write("echo '[*] Writing temp minimal.pdb from full.pdb'\n")
-    f.write(
-        "$GMX trjconv -s $STRUCT_REF -f $OUTDIR/full.pdb -n $OUTDIR/index_minimal.ndx "
-        "-o $OUTDIR/minimal_temp.pdb -dump 0 <<EOF\n"
-    )
-    f.write("$MINIMAL_GROUP_NUM\nEOF\n\n")
-
-    # Rotate minimal structure to principal components and then rotate 90 degrees
-    f.write("echo '[*] Rotating minimal structure to principal components'\n")
-    f.write(
-        "echo 1 | $GMX editconf -f $OUTDIR/minimal_temp.pdb "
-        "-o $OUTDIR/min_princ.pdb -princ >/dev/null 2>&1\n"
-    )
-    f.write(
-        "$GMX editconf -f $OUTDIR/min_princ.pdb "
-        "-o $OUTDIR/minimal.pdb -rotate 0 0 90 >/dev/null 2>&1\n\n"
+    write_rotated_reference_commands(
+        f,
+        "minimal",
+        "$OUTDIR/index_minimal.ndx",
+        "$MINIMAL_GROUP_NUM",
+        "min_princ",
     )
 
     # Superimpose minimal trajectory using rotated structure
@@ -1801,7 +2353,7 @@ def write_minimal_commands(f, outdir, lipid_present):
         # Dump frame 0 from the *fitted* minimal trajectory using the fitted ref
         f.write("echo '[*] Writing minimal.gro'\n")
         f.write(
-            "$GMX trjconv -s $OUTDIR/minimal.pdb -f $OUTDIR/minimal.xtc "
+            "$GMX trjconv -s $OUTDIR/minimal.g96 -f $OUTDIR/minimal.xtc "
             "-o $OUTDIR/minimal.gro -dump 0 <<EOF\n0\nEOF\n\n"
         )
 
@@ -1849,9 +2401,12 @@ def write_gromacs_bash(
         f.write("[[ ! -d $OUTDIR ]] && mkdir -p $OUTDIR\n\n")
 
         if topfile.endswith(".tpr"):
-            # TPR path: detect pre-stripped trajectories, wrap with -pbc mol, dump first frame.
-            prestrip_exclude = " ".join(KNOWN_WATER + KNOWN_IONS + KNOWN_LIPIDS)
-            f.write("echo '[*] Detecting trajectory atom count'\n")
+            # TPR path: wrap with -pbc mol, dump the first frame. main()
+            # matched the .tpr to the trajectory's atoms
+            # (match_tpr_to_trajectory, #79); a mismatch left here is never
+            # processed, since an index numbered over one cannot select
+            # from the other.
+            f.write("echo '[*] Checking the trajectory atom count'\n")
             f.write(
                 "TRAJ_NATOMS=$($GMX dump -f $TRAJ 2>/dev/null "
                 "| awk -F'natoms=' '/natoms=/{print $2+0; exit}')\n"
@@ -1860,72 +2415,32 @@ def write_gromacs_bash(
                 "TOP_NATOMS=$($GMX dump -s $TOP 2>/dev/null "
                 "| awk '/natoms/{print $3+0; exit}')\n"
             )
-            f.write("PRESTRIPPED_GROUP=0\n\n")
-            f.write('if [ "$TRAJ_NATOMS" -lt "$TOP_NATOMS" ]; then\n')
+            # gmx dump prints no count for some formats (a .pdb trajectory);
+            # main() has counted those with MDAnalysis
             f.write(
-                '  echo "[*] Pre-stripped trajectory detected ($TRAJ_NATOMS atoms < $TOP_NATOMS in TPR)"\n'
+                'if [ -n "$TRAJ_NATOMS" ] && [ "$TRAJ_NATOMS" != "$TOP_NATOMS" ]; then\n'
             )
             f.write(
-                "  BASE_DETECT=$(echo q | $GMX make_ndx -f $TOP 2>&1 "
-                "| grep -E '^[[:space:]]*[0-9]+' | grep 'non-Water' "
-                "| head -1 | awk '{print $1}')\n"
+                '  echo "The trajectory has $TRAJ_NATOMS atoms and the .tpr '
+                '$TOP_NATOMS" >&2\n'
             )
-            f.write('  [ -z "$BASE_DETECT" ] && BASE_DETECT=0\n')
-            f.write(
-                f"  $GMX make_ndx -f $TOP -o $OUTDIR/index_prestripped.ndx <<PRESTRIP_EOF\n"
-                f"$BASE_DETECT & !r {prestrip_exclude}\n"
-                f"q\n"
-                f"PRESTRIP_EOF\n\n"
-            )
-            f.write(
-                "  PRESTRIPPED_GROUP=$(grep -c '\\[ .* \\]' $OUTDIR/index_prestripped.ndx)\n"
-            )
-            f.write("  PRESTRIPPED_GROUP=$((PRESTRIPPED_GROUP - 1))\n")
+            f.write("  exit 1\n")
             f.write("fi\n\n")
 
             f.write("echo '[*] Wrapping and centering trajectory'\n")
-            f.write('if [ "$TRAJ_NATOMS" -lt "$TOP_NATOMS" ]; then\n')
             f.write(
-                "  $GMX trjconv -s $TOP -f $TRAJ -o $OUTDIR/full.xtc "
-                "-center -pbc mol -ur compact -n $OUTDIR/index_prestripped.ndx <<EOF\n"
-                "1\n$PRESTRIPPED_GROUP\nEOF\n\n"
-            )
-            f.write("else\n")
-            f.write(
-                "  $GMX trjconv -s $TOP -f $TRAJ -o $OUTDIR/full.xtc "
+                "$GMX trjconv -s $TOP -f $TRAJ -o $OUTDIR/full.xtc "
                 "-center -pbc mol -ur compact <<EOF\n"
                 "1\n0\nEOF\n\n"
             )
-            f.write("fi\n\n")
 
             f.write("echo '[*] Dumping first wrapped frame to PDB'\n")
-            f.write('if [ "$TRAJ_NATOMS" -lt "$TOP_NATOMS" ]; then\n')
             f.write(
-                "  $GMX trjconv -s $TOP -f $OUTDIR/full.xtc -o $OUTDIR/full.pdb "
-                "-dump 0 -n $OUTDIR/index_prestripped.ndx <<EOF\n"
-                "$PRESTRIPPED_GROUP\nEOF\n\n"
-            )
-            # full.gro was written above from the whole TPR; a pre-stripped
-            # trajectory's full.xtc and full.pdb hold only the saved group,
-            # so write full.gro from the same frame and group (CONV-6)
-            f.write(
-                "  $GMX trjconv -s $TOP -f $OUTDIR/full.xtc -o $OUTDIR/full.gro "
-                "-dump 0 -n $OUTDIR/index_prestripped.ndx <<EOF\n"
-                "$PRESTRIPPED_GROUP\nEOF\n\n"
-            )
-            f.write("else\n")
-            f.write(
-                "  $GMX trjconv -s $TOP -f $OUTDIR/full.xtc -o $OUTDIR/full.pdb "
+                "$GMX trjconv -s $TOP -f $OUTDIR/full.xtc -o $OUTDIR/full.pdb "
                 "-dump 0 <<EOF\n"
                 "0\nEOF\n\n"
             )
-            f.write("fi\n\n")
-
-            f.write('if [ "$TRAJ_NATOMS" -lt "$TOP_NATOMS" ]; then\n')
-            f.write("  STRUCT_REF=$OUTDIR/full.pdb\n")
-            f.write("else\n")
-            f.write("  STRUCT_REF=$TOP\n")
-            f.write("fi\n\n")
+            f.write("STRUCT_REF=$TOP\n\n")
 
         else:
             # No-TPR path: use cpptraj autoimage (molecule-level PBC, same as -pbc mol)
@@ -1964,7 +2479,9 @@ def write_gromacs_bash(
                         read_first_frame(cpptraj_topo, trajfile, outdir)
                     )
                 except Exception as e:
-                    warn(f"Could not read the box of {trajfile}: {e}; imaging anyway")
+                    warn(
+                        f"Could not read the box of {trajfile}: {e}; imaging anyway"
+                    )
             if not box_present:
                 verbose("No box detected. Writing a zero box...")
 
@@ -1976,7 +2493,9 @@ def write_gromacs_bash(
                 cf.write(f"trajin {trajfile}\n")
                 cf.write(box_action(box_present))
                 cf.write(f"trajout {full_xtc_path} xtc\n")
-                cf.write(f"trajout {full_pdb_path} pdb include_ep onlyframes 1\n")
+                cf.write(
+                    f"trajout {full_pdb_path} pdb include_ep onlyframes 1\n"
+                )
                 cf.write("run\n")
 
             f.write("echo '[*] Wrapping trajectory with cpptraj autoimage'\n")
@@ -2006,25 +2525,12 @@ def write_gromacs_bash(
             )
             f.write("$LIPID_GROUP\nEOF\n\n")
 
-            # Extract protein+lipid structure (temp)
-            f.write("echo '[*] Writing temp minimal_lipid.pdb from full.pdb'\n")
-            f.write(
-                "$GMX trjconv -s $STRUCT_REF -f $OUTDIR/full.pdb -n $OUTDIR/index.ndx "
-                "-o $OUTDIR/minimal_lipid_temp.pdb -dump 0 <<EOF\n"
-            )
-            f.write("$LIPID_GROUP\nEOF\n\n")
-
-            # Rotate minimal_lipid structure to principal components and then rotate 90 degrees
-            f.write(
-                "echo '[*] Rotating minimal_lipid structure to principal components'\n"
-            )
-            f.write(
-                "echo 1 | $GMX editconf -f $OUTDIR/minimal_lipid_temp.pdb "
-                "-o $OUTDIR/minlip_princ.pdb -princ >/dev/null 2>&1\n"
-            )
-            f.write(
-                "$GMX editconf -f $OUTDIR/minlip_princ.pdb "
-                "-o $OUTDIR/minimal_lipid.pdb -rotate 0 0 90 >/dev/null 2>&1\n\n"
+            write_rotated_reference_commands(
+                f,
+                "minimal_lipid",
+                "$OUTDIR/index.ndx",
+                "$LIPID_GROUP",
+                "minlip_princ",
             )
 
             # Superimpose minimal_lipid trajectory using rotated structure
@@ -2033,7 +2539,7 @@ def write_gromacs_bash(
 
             # Clean up temporary files
             f.write(
-                "rm -f $OUTDIR/minimal_lipid_temp.xtc $OUTDIR/minimal_lipid_temp.pdb $OUTDIR/minlip_princ.pdb\n\n"
+                "rm -f $OUTDIR/minimal_lipid_temp.xtc $OUTDIR/minimal_lipid_temp.gro $OUTDIR/minlip_princ.g96\n\n"
             )
 
         f.write("echo '[*] GROMACS trajectory processing completed.'\n")
@@ -2195,7 +2701,8 @@ def check_atom_counts(outdir, prefixes=("full", "minimal", "minimal_lipid")):
     problems = []
     for prefix in prefixes:
         paths = {
-            ext: os.path.join(outdir, f"{prefix}.{ext}") for ext in ("pdb", "gro", "xtc")
+            ext: os.path.join(outdir, f"{prefix}.{ext}")
+            for ext in ("pdb", "gro", "xtc")
         }
         if not all(os.path.isfile(p) for p in paths.values()):
             continue

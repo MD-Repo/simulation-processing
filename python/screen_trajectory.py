@@ -272,13 +272,20 @@ def box_diagonal(lengths, angles) -> Optional[float]:
     a = np.array([a_len, 0.0, 0.0])
     b = np.array([b_len * np.cos(gamma), b_len * np.sin(gamma), 0.0])
     cx = c_len * np.cos(beta)
-    cy = c_len * (np.cos(alpha) - np.cos(beta) * np.cos(gamma)) / np.sin(gamma)
+    cy = (
+        c_len * (np.cos(alpha) - np.cos(beta) * np.cos(gamma)) / np.sin(gamma)
+    )
     cz_sq = c_len**2 - cx**2 - cy**2
     if not np.isfinite(cz_sq) or cz_sq <= 0:
         return None
     c = np.array([cx, cy, np.sqrt(cz_sq)])
 
-    return float(max(np.linalg.norm(v) for v in (a + b + c, a + b - c, a - b + c, -a + b + c)))
+    return float(
+        max(
+            np.linalg.norm(v)
+            for v in (a + b + c, a + b - c, a - b + c, -a + b + c)
+        )
+    )
 
 
 # --------------------------------------------------
@@ -338,7 +345,9 @@ def find_jumps(moves, times, diagonals) -> Tuple[List[int], List[int]]:
     if step is not None:
         spacing = np.diff(np.asarray(times, dtype=np.float64))
         for i in range(1, frames):
-            irregular[i] = not abs(spacing[i - 1] - step) <= STEP_TOLERANCE * step
+            irregular[i] = (
+                not abs(spacing[i - 1] - step) <= STEP_TOLERANCE * step
+            )
 
     boundaries = [
         i
@@ -351,7 +360,8 @@ def find_jumps(moves, times, diagonals) -> Tuple[List[int], List[int]]:
         i
         for i in range(1, frames)
         if i not in excused
-        and moves[i] >= jump_limit(None if diagonals is None else diagonals[i])
+        and moves[i]
+        >= jump_limit(None if diagonals is None else diagonals[i])
     ]
 
     return jumps, boundaries
@@ -391,7 +401,9 @@ def largest_moves(block, before) -> List[float]:
     moves: List[float] = []
     previous = before
     for frame in block:
-        moves.append(0.0 if previous is None else largest_move(frame, previous))
+        moves.append(
+            0.0 if previous is None else largest_move(frame, previous)
+        )
         previous = frame
 
     return moves
@@ -416,7 +428,9 @@ def largest_move(frame, before) -> float:
 
 
 # --------------------------------------------------
-def scan_coordinates(coords, moves=None) -> Tuple[List[int], List[int], List[int]]:
+def scan_coordinates(
+    coords, moves=None
+) -> Tuple[List[int], List[int], List[int]]:
     """
     Find all-zero frames and frames holding values that are not finite
 
@@ -450,8 +464,9 @@ def scan_coordinates(coords, moves=None) -> Tuple[List[int], List[int], List[int
         for offset in np.where(finite & ~flat.any(axis=1))[0]:
             zero.append(start + int(offset))
 
-        big = finite & (np.abs(np.where(finite[:, None], flat, 0.0))
-                        >= MAX_ABS_COORD).any(axis=1)
+        big = finite & (
+            np.abs(np.where(finite[:, None], flat, 0.0)) >= MAX_ABS_COORD
+        ).any(axis=1)
         for offset in np.where(big)[0]:
             huge.append(start + int(offset))
 
@@ -459,7 +474,9 @@ def scan_coordinates(coords, moves=None) -> Tuple[List[int], List[int], List[int
 
 
 # --------------------------------------------------
-def describe(name, frames, bad_cell, nonfinite, huge, zero, jumps=()) -> Optional[str]:
+def describe(
+    name, frames, bad_cell, nonfinite, huge, zero, jumps=()
+) -> Optional[str]:
     """
     Turn frame indexes into the sentence that refuses the trajectory
 
@@ -540,7 +557,10 @@ def screen_netcdf(trajectory: str, cell_only: bool) -> Verdict:
             zero, nonfinite, huge = scan_coordinates(coords, moves)
 
             diagonals = None
-            if "cell_lengths" in ncf.variables and "cell_angles" in ncf.variables:
+            if (
+                "cell_lengths" in ncf.variables
+                and "cell_angles" in ncf.variables
+            ):
                 cell_lengths = np.array(ncf.variables["cell_lengths"][:])
                 cell_angles = np.array(ncf.variables["cell_angles"][:])
                 diagonals = [
@@ -610,7 +630,9 @@ def screen_via_mdanalysis(trajectory: str) -> Verdict:
             # read back regular and every step of one is tested.
             times.append(float(step.time))
             positions = step.positions
-            moves.append(0.0 if before is None else largest_move(positions, before))
+            moves.append(
+                0.0 if before is None else largest_move(positions, before)
+            )
             before = positions.copy()
             diagonals.append(
                 None
@@ -680,9 +702,7 @@ def main() -> None:
         # A trajectory in a format we do screen, that then fails mid-read, is a
         # refusal. Saying which file and why beats the missing-output-file
         # error this would otherwise surface as several minutes later.
-        sys.exit(
-            f"Cannot screen {os.path.basename(args.trajectory)}: {err}"
-        )
+        sys.exit(f"Cannot screen {os.path.basename(args.trajectory)}: {err}")
 
     if verdict.problem:
         sys.exit(verdict.problem)

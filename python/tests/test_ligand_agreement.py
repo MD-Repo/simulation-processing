@@ -65,7 +65,9 @@ def test_row1_b_same_formula_same_skeleton_different_hydrogens_stops():
     pyridinium.
     """
 
-    verdict, why = la.agree("CC(=O)CC(=O)C", "InChI=1S/C5H8O2/c1-4(6)3-5(2)7/h3,6H,1-2H3")
+    verdict, why = la.agree(
+        "CC(=O)CC(=O)C", "InChI=1S/C5H8O2/c1-4(6)3-5(2)7/h3,6H,1-2H3"
+    )
 
     assert verdict == STOP
     assert "hydrogen" in why
@@ -194,7 +196,9 @@ def test_a_declared_inchi_without_a_formula_layer_is_unverifiable():
         ("[Na+]", ZINC, STOP),
     ],
 )
-def test_the_verdict_does_not_depend_on_argument_order(smiles, inchi, expected):
+def test_the_verdict_does_not_depend_on_argument_order(
+    smiles, inchi, expected
+):
     """The rule is about two descriptions of one molecule, so recomputing the
     declared InChI's own SMILES and swapping the sides must not change the
     answer. A rule that reads one side preferentially fails here."""

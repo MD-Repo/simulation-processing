@@ -42,7 +42,7 @@ def test_ordinary_message_is_kept_and_labelled():
 
 # --------------------------------------------------
 def test_messageless_irods_error_still_names_itself():
-    """The 2026-09-22 case: a real server error that stringifies as "None\""""
+    """The 2026-09-22 case: a real server error that stringifies as "None\" """
 
     from irods.exception import get_exception_by_code
 

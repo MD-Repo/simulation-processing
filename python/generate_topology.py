@@ -74,7 +74,9 @@ from typing import NamedTuple, Optional
 import outputs
 
 # The alphabet of chain letters the renumbering may hand out.
-CHAIN_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyz"
+CHAIN_LETTERS = (
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyz"
+)
 
 # How many residues one chain letter holds: the PDB field is four digits.
 RESIDUES_PER_CHAIN = 9999
@@ -116,7 +118,11 @@ def get_args() -> Args:
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     parser.add_argument(
-        "-s", "--structure", required=True, metavar="PDB", help="Structure file"
+        "-s",
+        "--structure",
+        required=True,
+        metavar="PDB",
+        help="Structure file",
     )
     parser.add_argument(
         "-o", "--out", required=True, metavar="PSF", help="Topology to write"
@@ -145,7 +151,9 @@ def wrap_safe(path: str, dest: str) -> None:
     used = {
         line[21]
         for line in lines
-        if line.startswith(("ATOM", "HETATM")) and len(line) > 21 and line[21] != " "
+        if line.startswith(("ATOM", "HETATM"))
+        and len(line) > 21
+        and line[21] != " "
     }
     letters = [c for c in CHAIN_LETTERS if c not in used]
     out, last, n = [], None, 0
@@ -158,7 +166,9 @@ def wrap_safe(path: str, dest: str) -> None:
             if n > RESIDUES_PER_CHAIN:
                 block = (n - 1) // RESIDUES_PER_CHAIN
                 if block - 1 >= len(letters):
-                    raise ValueError("too many residues to renumber past the wrap")
+                    raise ValueError(
+                        "too many residues to renumber past the wrap"
+                    )
                 line = (
                     line[:21]
                     + letters[block - 1]
@@ -181,7 +191,9 @@ def single_model(path: str, dest: str) -> bool:
     if sum(1 for line in lines if line.startswith("MODEL")) > 1:
         return False
     with open(dest, "w") as fh:
-        fh.writelines(l for l in lines if not l.startswith(("MODEL", "ENDMDL")))
+        fh.writelines(
+            l for l in lines if not l.startswith(("MODEL", "ENDMDL"))
+        )
     return True
 
 
@@ -229,8 +241,14 @@ def state_bonds(st, pairs: list) -> None:
     import parmed as pmd
 
     n = len(st.atoms)
-    if any(not isinstance(i, int) or i < 0 or i >= n for pair in pairs for i in pair):
-        raise ValueError(f"a bond names an atom outside the {n} in the structure")
+    if any(
+        not isinstance(i, int) or i < 0 or i >= n
+        for pair in pairs
+        for i in pair
+    ):
+        raise ValueError(
+            f"a bond names an atom outside the {n} in the structure"
+        )
     for b in list(st.bonds):
         b.delete()
     del st.bonds[:]
@@ -259,12 +277,16 @@ def check_bonds(st) -> tuple[int, int, list[str]]:
             continue
         if len(examples) < 5:
             chain = f" {a.residue.chain}" if a.residue.chain else ""
-            examples.append(f"{a.residue.name} {a.residue.number}{chain} {a.name}")
+            examples.append(
+                f"{a.residue.name} {a.residue.number}{chain} {a.name}"
+            )
     return unbonded_h, isolated, examples
 
 
 # --------------------------------------------------
-def generate(structure: str, out: str, bonds: Optional[list] = None) -> Report:
+def generate(
+    structure: str, out: str, bonds: Optional[list] = None
+) -> Report:
     """Write the .psf of the structure at out and report on it. A topology
     whose bonds are wrong is not written, and a file already at out is left
     as it was."""

@@ -83,7 +83,9 @@ def main() -> None:
     # usecwd=False) and therefore already works from any cwd. This changes no
     # behavior today; it stops that subtlety from being load-bearing when the
     # cron line drops its "cd", and matches purge_processed_landings.py.
-    load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
+    load_dotenv(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+    )
 
     def status(msg: str) -> None:
         if args.verbose:
@@ -107,7 +109,9 @@ def main() -> None:
         status("Found no tickets to process")
         sys.exit(0)
 
-    status(f"Found {len(unprocessed)} unprocessed tickets, getting IRODS session")
+    status(
+        f"Found {len(unprocessed)} unprocessed tickets, getting IRODS session"
+    )
 
     irods_env = os.environ.get(
         "IRODS_ENVIRONMENT_FILE",
@@ -117,7 +121,9 @@ def main() -> None:
         purpose=ssl.Purpose.SERVER_AUTH, cafile=None, capath=None, cadata=None
     )
 
-    with iRODSSession(irods_env_file=irods_env, ssl_context=ssl_context) as session:
+    with iRODSSession(
+        irods_env_file=irods_env, ssl_context=ssl_context
+    ) as session:
         status("Got IRODS session")
 
         base_url = FRONTEND_BASE_URLS[args.server]
@@ -200,7 +206,9 @@ def upload_complete(session, landing_dir: str) -> bool:
     """
 
     try:
-        marker = session.data_objects.get(f"{landing_dir}/{SUBMISSION_COMPLETE}")
+        marker = session.data_objects.get(
+            f"{landing_dir}/{SUBMISSION_COMPLETE}"
+        )
     except DoesNotExist:
         return False
 
@@ -256,7 +264,9 @@ def process_ticket(
         num_simulations = len(landing_dirs)
         full_name = f"{ticket['first_name']} {ticket['last_name']}".strip()
         user_label = (
-            f"{full_name} ({ticket['username']})" if full_name else ticket["username"]
+            f"{full_name} ({ticket['username']})"
+            if full_name
+            else ticket["username"]
         )
         msg = (
             f"New simulation upload {ticket['id']} by {user_label} containing "

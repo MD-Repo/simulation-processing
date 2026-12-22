@@ -51,9 +51,13 @@ from common import (
 )
 
 PROCESS_TIMEOUT = 60 * 60 * 12  # seconds
-KILL_GRACE = 10  # seconds to let a signalled process group exit before escalating
+KILL_GRACE = (
+    10  # seconds to let a signalled process group exit before escalating
+)
 ERROR_LINES = 20  # tail of mdr-process output to include in a failure notice
-MAX_RETRY_ATTEMPTS = 5  # requeue this many times before treating it as terminal
+MAX_RETRY_ATTEMPTS = (
+    5  # requeue this many times before treating it as terminal
+)
 
 # Exponential backoff between retries, in minutes: 5, 20, 80, then capped at
 # 180. A job therefore takes ~4.75h to exhaust its 5 attempts instead of the
@@ -191,7 +195,8 @@ def get_args() -> Args:
     args = parser.parse_args()
 
     lock_file = args.lock_file or os.path.join(
-        os.environ.get("TMPDIR", "/tmp"), f"drain_process_queue-{args.server}.lock"
+        os.environ.get("TMPDIR", "/tmp"),
+        f"drain_process_queue-{args.server}.lock",
     )
 
     # Server-scoped, mirroring lock_file above: prod and staging ticket logs
@@ -249,7 +254,9 @@ def main() -> None:
             "and server = %s",
             (args.server,),
         )
-        status(f"DRY RUN: {cur.fetchone()[0]} pending job(s) for {args.server}")
+        status(
+            f"DRY RUN: {cur.fetchone()[0]} pending job(s) for {args.server}"
+        )
         sys.exit(0)
 
     if args.canary and not run_write_canary(cur, args, status):
@@ -365,7 +372,9 @@ def load_env() -> None:
     try:
         from dotenv import load_dotenv
 
-        load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
+        load_dotenv(
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+        )
     except ImportError:
         pass
 
@@ -382,7 +391,9 @@ def acquire_lock(path: str):
             fd.close()
             return None
         raise
-    return fd  # keep the fd open (and thus the lock held) for the process life
+    return (
+        fd  # keep the fd open (and thus the lock held) for the process life
+    )
 
 
 # --------------------------------------------------
@@ -541,7 +552,9 @@ def run_job(cur, job, base_url: str, log_dir: str, status) -> bool:
             f"Whatever it was doing was left unfinished and needs a human."
         )
         if log_tail := tail_file(log_file):
-            detail += f"\n\nLast {ERROR_LINES} lines of debug log:\n{log_tail}"
+            detail += (
+                f"\n\nLast {ERROR_LINES} lines of debug log:\n{log_tail}"
+            )
 
         finish_failure(
             cur,
@@ -571,11 +584,16 @@ def run_job(cur, job, base_url: str, log_dir: str, status) -> bool:
     if log_tail := tail_file(log_file):
         detail += f"\n\nLast {ERROR_LINES} lines of debug log:\n{log_tail}"
 
-    if is_retryable_irods_error(detail) and job["num_attempts"] < MAX_RETRY_ATTEMPTS:
+    if (
+        is_retryable_irods_error(detail)
+        and job["num_attempts"] < MAX_RETRY_ATTEMPTS
+    ):
         requeue_for_retry(cur, job, proc.returncode, detail, status)
         return False
 
-    finish_failure(cur, job, proc.returncode, detail, base_url, log_file, status)
+    finish_failure(
+        cur, job, proc.returncode, detail, base_url, log_file, status
+    )
     return True
 
 
@@ -700,8 +718,10 @@ def finish_success(cur, job, base_url: str, status) -> None:
     if took:
         msg += f" in {took}"
 
-    status(f"Job {job['id']} (ticket {ticket_id}) SUCCEEDED"
-           + (f" in {took}" if took else ""))
+    status(
+        f"Job {job['id']} (ticket {ticket_id}) SUCCEEDED"
+        + (f" in {took}" if took else "")
+    )
     send_slack_message(msg, base_url)
 
 
@@ -744,7 +764,9 @@ def is_retryable_irods_error(detail: str) -> bool:
 
 
 # --------------------------------------------------
-def requeue_for_retry(cur, job, exit_code: Optional[int], detail: str, status) -> None:
+def requeue_for_retry(
+    cur, job, exit_code: Optional[int], detail: str, status
+) -> None:
     """Reset a retryable-failure job back to 'pending' and bump num_attempts
 
     fetch_uploads.py is the first thing "mdr-process ticket" runs, before any

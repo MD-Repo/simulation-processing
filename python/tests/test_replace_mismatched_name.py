@@ -42,17 +42,26 @@ def ligand(text: str) -> dict:
 
 
 def test_default_leaves_a_disagreeing_name_alone():
-    new, _ = F.insert_smiles(TOML, "CCO", "src", name="ETHANOL",
-                             name_source=FILLED)
-    assert ligand(new) == {"name": "ADENOSINE-5'-DIPHOSPHATE",
-                           "smiles": "CCO"}
+    new, _ = F.insert_smiles(
+        TOML, "CCO", "src", name="ETHANOL", name_source=FILLED
+    )
+    assert ligand(new) == {
+        "name": "ADENOSINE-5'-DIPHOSPHATE",
+        "smiles": "CCO",
+    }
     assert REPLACED not in new
 
 
 def test_replace_name_writes_the_tables_name_and_keeps_the_old_one():
-    new, _ = F.insert_smiles(TOML, "CCO", "src", name="ETHANOL",
-                             name_source=FILLED, replace_name=True,
-                             replaced_source=REPLACED)
+    new, _ = F.insert_smiles(
+        TOML,
+        "CCO",
+        "src",
+        name="ETHANOL",
+        name_source=FILLED,
+        replace_name=True,
+        replaced_source=REPLACED,
+    )
     assert ligand(new) == {"name": "ETHANOL", "smiles": "CCO"}
     assert f"# {REPLACED}: ADENOSINE-5'-DIPHOSPHATE" in new
     doc = toml.loads(new)
@@ -62,39 +71,59 @@ def test_replace_name_writes_the_tables_name_and_keeps_the_old_one():
 
 
 def test_replace_name_ignores_a_name_that_differs_only_in_case():
-    new, _ = F.insert_smiles(TOML, "CCO", "src",
-                             name="adenosine-5'-diphosphate",
-                             name_source=FILLED, replace_name=True,
-                             replaced_source=REPLACED)
+    new, _ = F.insert_smiles(
+        TOML,
+        "CCO",
+        "src",
+        name="adenosine-5'-diphosphate",
+        name_source=FILLED,
+        replace_name=True,
+        replaced_source=REPLACED,
+    )
     assert ligand(new)["name"] == "ADENOSINE-5'-DIPHOSPHATE"
     assert REPLACED not in new
 
 
 def test_a_blank_name_is_still_filled_with_its_own_note():
-    text = TOML.replace("name = \"ADENOSINE-5'-DIPHOSPHATE\"", 'name = ""')
+    text = TOML.replace('name = "ADENOSINE-5\'-DIPHOSPHATE"', 'name = ""')
     for replace_name in (False, True):
-        new, _ = F.insert_smiles(text, "CCO", "src", name="ETHANOL",
-                                 name_source=FILLED,
-                                 replace_name=replace_name,
-                                 replaced_source=REPLACED)
+        new, _ = F.insert_smiles(
+            text,
+            "CCO",
+            "src",
+            name="ETHANOL",
+            name_source=FILLED,
+            replace_name=replace_name,
+            replaced_source=REPLACED,
+        )
         assert ligand(new)["name"] == "ETHANOL"
         assert FILLED in new and REPLACED not in new
 
 
 def test_an_old_name_with_quotes_and_newlines_stays_inside_its_comment():
-    text = TOML.replace("name = \"ADENOSINE-5'-DIPHOSPHATE\"",
-                        'name = "3\'-3\\"-x\\nnext"')
-    new, _ = F.insert_smiles(text, "CCO", "src", name="ETHANOL",
-                             name_source=FILLED, replace_name=True,
-                             replaced_source=REPLACED)
+    text = TOML.replace(
+        'name = "ADENOSINE-5\'-DIPHOSPHATE"', 'name = "3\'-3\\"-x\\nnext"'
+    )
+    new, _ = F.insert_smiles(
+        text,
+        "CCO",
+        "src",
+        name="ETHANOL",
+        name_source=FILLED,
+        replace_name=True,
+        replaced_source=REPLACED,
+    )
     assert ligand(new) == {"name": "ETHANOL", "smiles": "CCO"}
     note = [l for l in new.splitlines() if REPLACED in l]
     assert note == [f"# {REPLACED}: 3'-3\"-x next"]
 
 
 def test_cli_refuses_replace_without_allow(monkeypatch):
-    monkeypatch.setattr(sys, "argv", [
-        "fix_ligand_smiles.py", "x", "--replace-mismatched-name"])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["fix_ligand_smiles.py", "x", "--replace-mismatched-name"],
+    )
     with pytest.raises(SystemExit) as exc:
         F.get_args()
     assert exc.value.code == 2
@@ -105,34 +134,58 @@ def test_cli_end_to_end_replaces_and_keeps_a_backup(tmp_path, monkeypatch):
     bundle.mkdir()
     (bundle / "mdrepo-metadata.toml").write_text(TOML)
     table = tmp_path / "table.tsv"
-    table.write_text("pdb_id\tligand_name\tcanonical_smiles\n"
-                     "2fl6\tETHANOL\tCCO\n")
-    monkeypatch.setattr(sys, "argv", [
-        "fix_ligand_smiles.py", str(bundle), "--table", str(table),
-        "--allow-name-mismatch", "--replace-mismatched-name"])
+    table.write_text(
+        "pdb_id\tligand_name\tcanonical_smiles\n" "2fl6\tETHANOL\tCCO\n"
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "fix_ligand_smiles.py",
+            str(bundle),
+            "--table",
+            str(table),
+            "--allow-name-mismatch",
+            "--replace-mismatched-name",
+        ],
+    )
     F.main()
     text = (bundle / "mdrepo-metadata.toml").read_text()
     assert ligand(text) == {"name": "ETHANOL", "smiles": "CCO"}
-    assert "the submitter's name, which names a different molecule, was: " \
+    assert (
+        "the submitter's name, which names a different molecule, was: "
         "ADENOSINE-5'-DIPHOSPHATE" in text
+    )
     assert (bundle / "mdrepo-metadata.toml.orig").read_text() == TOML
 
 
 def test_cli_end_to_end_without_replace_keeps_the_old_name(
-        tmp_path, monkeypatch):
+    tmp_path, monkeypatch
+):
     bundle = tmp_path / "2fl6"
     bundle.mkdir()
     (bundle / "mdrepo-metadata.toml").write_text(TOML)
     table = tmp_path / "table.tsv"
-    table.write_text("pdb_id\tligand_name\tcanonical_smiles\n"
-                     "2fl6\tETHANOL\tCCO\n")
-    monkeypatch.setattr(sys, "argv", [
-        "fix_ligand_smiles.py", str(bundle), "--table", str(table),
-        "--allow-name-mismatch"])
+    table.write_text(
+        "pdb_id\tligand_name\tcanonical_smiles\n" "2fl6\tETHANOL\tCCO\n"
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "fix_ligand_smiles.py",
+            str(bundle),
+            "--table",
+            str(table),
+            "--allow-name-mismatch",
+        ],
+    )
     F.main()
     text = (bundle / "mdrepo-metadata.toml").read_text()
-    assert ligand(text) == {"name": "ADENOSINE-5'-DIPHOSPHATE",
-                            "smiles": "CCO"}
+    assert ligand(text) == {
+        "name": "ADENOSINE-5'-DIPHOSPHATE",
+        "smiles": "CCO",
+    }
 
 
 @pytest.mark.parametrize("replace", [False, True])
@@ -143,11 +196,15 @@ def test_bulk_passes_the_flag_only_when_asked(tmp_path, monkeypatch, replace):
         returncode = 0
         stdout = ""
 
-    monkeypatch.setattr(B.subprocess, "run",
-                        lambda cmd, **k: (seen.append(cmd), Proc())[1])
+    monkeypatch.setattr(
+        B.subprocess, "run", lambda cmd, **k: (seen.append(cmd), Proc())[1]
+    )
     args = B.Args(*([None] * len(B.Args._fields)))._replace(
-        fix_smiles="fix_ligand_smiles.py", smiles_table="table.tsv",
-        allow_name_mismatch=True, replace_mismatched_name=replace)
+        fix_smiles="fix_ligand_smiles.py",
+        smiles_table="table.tsv",
+        allow_name_mismatch=True,
+        replace_mismatched_name=replace,
+    )
     B.fix_smiles("/some/bundle", args)
     assert ("--replace-mismatched-name" in seen[0]) is replace
 
@@ -155,9 +212,16 @@ def test_bulk_passes_the_flag_only_when_asked(tmp_path, monkeypatch, replace):
 def test_bulk_cli_refuses_replace_without_allow(tmp_path, monkeypatch):
     survey = tmp_path / "s.tsv"
     survey.write_text("bundle\tclassification\tdetail\n")
-    monkeypatch.setattr(sys, "argv", [
-        "bulk_process_local.py", "-s", str(survey),
-        "--replace-mismatched-name"])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "bulk_process_local.py",
+            "-s",
+            str(survey),
+            "--replace-mismatched-name",
+        ],
+    )
     with pytest.raises(SystemExit) as exc:
         B.get_args()
     assert exc.value.code == 2

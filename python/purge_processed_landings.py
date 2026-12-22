@@ -119,9 +119,17 @@ IN_FLIGHT = ("pending", "running")
 # What one landing's removal reports, in both places at once. IRODS and local
 # counts are never added together: they free different disks, and only one of
 # them is the one that fills.
-EMPTY = {"present": 0, "freed": 0, "removed": 0, "stalled": 0, "failed": 0,
-         "local_present": 0, "local_freed": 0, "local_removed": 0,
-         "local_failed": 0}
+EMPTY = {
+    "present": 0,
+    "freed": 0,
+    "removed": 0,
+    "stalled": 0,
+    "failed": 0,
+    "local_present": 0,
+    "local_freed": 0,
+    "local_removed": 0,
+    "local_failed": 0,
+}
 
 
 class Args(NamedTuple):
@@ -323,7 +331,9 @@ def get_args() -> Args:
         parser.error("--force is meaningless without --delete")
 
     if args.verify_files < 0:
-        parser.error(f"--verify-files '{args.verify_files}' cannot be negative")
+        parser.error(
+            f"--verify-files '{args.verify_files}' cannot be negative"
+        )
 
     if args.skip_verify and args.verify_only:
         parser.error("--skip-verify and --verify-only contradict each other")
@@ -414,7 +424,9 @@ def parse_irods_tickets(raw: Optional[str]) -> Dict[str, str]:
 
 
 # --------------------------------------------------
-def local_dir_for(args: Args, ticket_id: int, landing_id: str) -> Optional[str]:
+def local_dir_for(
+    args: Args, ticket_id: int, landing_id: str
+) -> Optional[str]:
     """Where mdr-process would have put this landing on local disk"""
 
     if not args.local_root:
@@ -515,8 +527,12 @@ def find_candidates(cur, args: Args) -> List[Candidate]:
     for row in cur.fetchall():
         ticket = by_ticket.setdefault(
             row["ticket_id"],
-            {"irods": parse_irods_tickets(row["irods_tickets"]),
-             "has_job": row["has_job"], "landings": [], "held": 0},
+            {
+                "irods": parse_irods_tickets(row["irods_tickets"]),
+                "has_job": row["has_job"],
+                "landings": [],
+                "held": 0,
+            },
         )
 
         # Both signals, and both have to be positive. `successful` alone is the
@@ -536,8 +552,9 @@ def find_candidates(cur, args: Args) -> List[Candidate]:
             Landing(
                 landing_id=row["landing_id"],
                 irods_dir=ticket["irods"].get(row["landing_id"]),
-                local_dir=local_dir_for(args, row["ticket_id"],
-                                        row["landing_id"]),
+                local_dir=local_dir_for(
+                    args, row["ticket_id"], row["landing_id"]
+                ),
                 sim_id=row["simulation_id"],
                 abandoned=not eligible,
             )
@@ -549,7 +566,9 @@ def find_candidates(cur, args: Args) -> List[Candidate]:
             # Landings, not simulations: an abandoned landing characteristically
             # has none, so counting rows here would overstate it by exactly the
             # landings that have nothing to count.
-            num_sims=len([l for l in info["landings"] if l.sim_id is not None]),
+            num_sims=len(
+                [l for l in info["landings"] if l.sim_id is not None]
+            ),
             has_job=info["has_job"],
             landings=info["landings"],
             held=info["held"],
@@ -573,7 +592,9 @@ class SessionPool:
     def __init__(self, irods_env: str, timeout: int) -> None:
         self._irods_env = irods_env
         self._timeout = timeout
-        self._ssl = ssl.create_default_context(purpose=ssl.Purpose.SERVER_AUTH)
+        self._ssl = ssl.create_default_context(
+            purpose=ssl.Purpose.SERVER_AUTH
+        )
         self._local = threading.local()
         self._sessions: List[iRODSSession] = []
         self._lock = threading.Lock()
@@ -645,7 +666,9 @@ def probe(sessions: SessionPool, func: Callable, *args):
 
 
 # --------------------------------------------------
-def remove_landing(sessions: SessionPool, landing: Landing, args: Args) -> Dict:
+def remove_landing(
+    sessions: SessionPool, landing: Landing, args: Args
+) -> Dict:
     """Remove one landing from both places, reporting what it found and freed
 
     IRODS and local disk are counted separately all the way through, because
@@ -783,8 +806,11 @@ def verify_permanent(
     # not the ticket's other ones, which we are not touching. Abandoned
     # landings are excluded by definition: they have no permanent copy to
     # check, which is the whole reason they need a person's decision.
-    sim_ids = [l.sim_id for l in cand.landings
-               if l.sim_id is not None and not l.abandoned]
+    sim_ids = [
+        l.sim_id
+        for l in cand.landings
+        if l.sim_id is not None and not l.abandoned
+    ]
 
     if not sim_ids:
         # Every landing here is abandoned, so there is nothing to verify and
@@ -816,8 +842,10 @@ def verify_permanent(
 
     if not by_sim:
         # Eligible, but nothing to verify against: refuse rather than guess.
-        return ({None: [f"ticket {cand.ticket_id}: no file rows, cannot verify"]},
-                {})
+        return (
+            {None: [f"ticket {cand.ticket_id}: no file rows, cannot verify"]},
+            {},
+        )
 
     # A landing whose simulation has no file rows at all is the same refusal at
     # a finer grain -- it would otherwise be deleted having been verified by
@@ -850,8 +878,11 @@ def verify_permanent(
         try:
             problem = probe(sessions, look, remote, size)
         except (TimeoutError, NetworkException) as e:
-            return ("unchecked", sim_id,
-                    f"UNREACHABLE {remote}: {type(e).__name__}: {e}")
+            return (
+                "unchecked",
+                sim_id,
+                f"UNREACHABLE {remote}: {type(e).__name__}: {e}",
+            )
 
         return ("problem", sim_id, problem) if problem else None
 
@@ -879,7 +910,9 @@ def verify_permanent(
 
 
 # --------------------------------------------------
-def already_purged(sessions: SessionPool, cand: Candidate, args: Args) -> bool:
+def already_purged(
+    sessions: SessionPool, cand: Candidate, args: Args
+) -> bool:
     """Whether this ticket is purged *in both places*
 
     The eligible set only grows and is never re-checked against what is left,
@@ -950,16 +983,21 @@ def purge_ticket(
         with lock:
             done += 1
             if args.delete and (result["present"] or result["local_present"]):
-                note = (" STALLED" if result["stalled"]
-                        else " FAILED" if result["failed"] else "")
+                note = (
+                    " STALLED"
+                    if result["stalled"]
+                    else " FAILED" if result["failed"] else ""
+                )
                 where = "".join(
                     (
                         "i" if result["present"] else "-",
                         "l" if result["local_present"] else "-",
                     )
                 )
-                say(f"    [{cand.ticket_id}] {done}/{total} [{where}] "
-                    f"{landing.landing_id}{note}")
+                say(
+                    f"    [{cand.ticket_id}] {done}/{total} [{where}] "
+                    f"{landing.landing_id}{note}"
+                )
 
         return result
 
@@ -1050,7 +1088,9 @@ def acquire_lock(path: str):
             fd.close()
             return None
         raise
-    return fd  # keep the fd open (and thus the lock held) for the process life
+    return (
+        fd  # keep the fd open (and thus the lock held) for the process life
+    )
 
 
 # --------------------------------------------------
@@ -1102,7 +1142,9 @@ def main() -> None:
     # resolves here from any cwd. It falls back to the cwd only in a REPL,
     # under a debugger, or in a frozen build. Being explicit just keeps that
     # subtlety from being load-bearing when the cron line drops its "cd".
-    load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
+    load_dotenv(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+    )
 
     # Bail if another run for this server is already going. Taken for dry runs
     # too, not just --delete: a second pass walks the same collections and
@@ -1113,8 +1155,9 @@ def main() -> None:
         if not work_dir:
             sys.exit("--local needs MDREPO_WORK_DIR or --local-root")
         args = args._replace(
-            local_root=LANDING_ROOT.format(work_dir=work_dir,
-                                           server=args.server)
+            local_root=LANDING_ROOT.format(
+                work_dir=work_dir, server=args.server
+            )
         )
 
     if args.local and not os.path.isdir(args.local_root):
@@ -1153,14 +1196,27 @@ def main() -> None:
         mode = "DRY RUN (pass --delete to remove)"
 
     trash = "" if args.force or args.verify_only else " to trash"
-    say(f"{mode}{trash if args.delete else ''}: "
+    say(
+        f"{mode}{trash if args.delete else ''}: "
         f"{len(candidates)} eligible ticket(s) on {args.server}, "
-        f"{args.threads} thread(s)\n")
+        f"{args.threads} thread(s)\n"
+    )
 
     totals = dict(EMPTY)
-    totals.update({"tickets": 0, "skipped": 0, "unverified": 0, "verified": 0,
-                   "unchecked": 0, "held_unverified": 0, "held_unchecked": 0,
-                   "reaped": 0, "in_flight": 0, "abandoned": 0})
+    totals.update(
+        {
+            "tickets": 0,
+            "skipped": 0,
+            "unverified": 0,
+            "verified": 0,
+            "unchecked": 0,
+            "held_unverified": 0,
+            "held_unchecked": 0,
+            "reaped": 0,
+            "in_flight": 0,
+            "abandoned": 0,
+        }
+    )
     sessions = SessionPool(args.irods_env, REMOVE_TIMEOUT)
 
     try:
@@ -1185,7 +1241,9 @@ def main() -> None:
             # deleted having never been checked, which --force makes permanent
             # on the IRODS side and rmtree makes permanent on the local one.
             if not args.skip_verify:
-                problems, unchecked = verify_permanent(cur, sessions, cand, args)
+                problems, unchecked = verify_permanent(
+                    cur, sessions, cand, args
+                )
 
                 # A refusal that belongs to no simulation is about the ticket
                 # itself -- nothing to verify against at all -- so it refuses
@@ -1193,8 +1251,10 @@ def main() -> None:
                 if None in problems:
                     totals["unverified"] += 1
                     flat = [m for msgs in problems.values() for m in msgs]
-                    say(f"ticket {cand.ticket_id}: NOT VERIFIED, refusing to "
-                        f"delete ({len(flat)} problem(s))")
+                    say(
+                        f"ticket {cand.ticket_id}: NOT VERIFIED, refusing to "
+                        f"delete ({len(flat)} problem(s))"
+                    )
                     for p in flat[:5]:
                         print(f"    {p}", flush=True)
                     if len(flat) > 5:
@@ -1213,23 +1273,27 @@ def main() -> None:
                     kept = [l for l in cand.landings if l.sim_id not in bad]
                     totals["held_unverified"] += len(problems)
                     totals["held_unchecked"] += len(unchecked)
-                    say(f"ticket {cand.ticket_id}: holding "
+                    say(
+                        f"ticket {cand.ticket_id}: holding "
                         f"{len(cand.landings) - len(kept)} landing(s) -- "
                         f"{len(problems)} did not verify, {len(unchecked)} "
-                        f"unreachable")
-                    for m in [m for msgs in problems.values() for m in msgs][:5]:
-                        print(f"    {m}", flush=True)
-                    cand = cand._replace(
-                        landings=kept, num_sims=len(kept)
+                        f"unreachable"
                     )
+                    for m in [m for msgs in problems.values() for m in msgs][
+                        :5
+                    ]:
+                        print(f"    {m}", flush=True)
+                    cand = cand._replace(landings=kept, num_sims=len(kept))
                     if not kept:
                         continue
 
                 totals["verified"] += 1
 
             if args.verify_only:
-                say(f"ticket {cand.ticket_id}: verified "
-                    f"({len(cand.landings)} landing(s))")
+                say(
+                    f"ticket {cand.ticket_id}: verified "
+                    f"({len(cand.landings)} landing(s))"
+                )
                 continue
 
             abandoned = [l for l in cand.landings if l.abandoned]
@@ -1239,13 +1303,17 @@ def main() -> None:
                 # without having verified anything, so a run that dies partway
                 # must already have named what it was about to take on trust.
                 verb = "Deleting" if args.delete else "Would delete"
-                say(f"ticket {cand.ticket_id}: {verb} "
+                say(
+                    f"ticket {cand.ticket_id}: {verb} "
                     f"{len(abandoned)} ABANDONED landing(s) WITHOUT "
-                    f"verification, on an administrator's decision")
+                    f"verification, on an administrator's decision"
+                )
                 for l in abandoned[:5]:
                     print(f"    {l.landing_id}", flush=True)
                 if len(abandoned) > 5:
-                    print(f"    ... and {len(abandoned) - 5} more", flush=True)
+                    print(
+                        f"    ... and {len(abandoned) - 5} more", flush=True
+                    )
 
             result = purge_ticket(sessions, cand, args)
 
@@ -1275,7 +1343,9 @@ def main() -> None:
             if result["failed"]:
                 note += f"  [{result['failed']} IRODS removal(s) FAILED]"
             if result["local_failed"]:
-                note += f"  [{result['local_failed']} local removal(s) FAILED]"
+                note += (
+                    f"  [{result['local_failed']} local removal(s) FAILED]"
+                )
 
             where = f"{human(result['freed'])} IRODS"
             if args.local:
@@ -1291,8 +1361,11 @@ def main() -> None:
         # A traceback in a log nobody reads is not a signal. Say so in Slack,
         # then re-raise so the log still gets the traceback and the exit is
         # non-zero.
-        notify(args, f"Landing purge ({args.server}) FAILED after removing "
-                     f"{totals['removed']} collection(s): {describe_exc(e)}")
+        notify(
+            args,
+            f"Landing purge ({args.server}) FAILED after removing "
+            f"{totals['removed']} collection(s): {describe_exc(e)}",
+        )
         raise
     finally:
         sessions.close()
@@ -1314,35 +1387,47 @@ def main() -> None:
         )
 
     if totals["abandoned"]:
-        print(f"Deleted {totals['abandoned']} abandoned landing(s) without "
-              f"verification, on an administrator's decision "
-              f"(md_upload_instance.is_abandoned)")
+        print(
+            f"Deleted {totals['abandoned']} abandoned landing(s) without "
+            f"verification, on an administrator's decision "
+            f"(md_upload_instance.is_abandoned)"
+        )
 
     if totals["in_flight"]:
-        print(f"Skipped {totals['in_flight']} ticket(s) with a job in flight; "
-              f"they stay eligible and the next run retries them")
+        print(
+            f"Skipped {totals['in_flight']} ticket(s) with a job in flight; "
+            f"they stay eligible and the next run retries them"
+        )
 
     if totals["reaped"]:
         print(f"Reaped {totals['reaped']} empty ticket director(ies)")
 
     if totals["local_failed"]:
-        print(f"{totals['local_failed']} local removal(s) FAILED; the IRODS "
-              f"side of those landings is gone, so re-run with --local to "
-              f"finish them")
+        print(
+            f"{totals['local_failed']} local removal(s) FAILED; the IRODS "
+            f"side of those landings is gone, so re-run with --local to "
+            f"finish them"
+        )
 
     if totals["held_unverified"] or totals["held_unchecked"]:
-        print(f"Held {totals['held_unverified']} landing(s) that did not "
-              f"verify and {totals['held_unchecked']} IRODS did not answer "
-              f"for; the rest of their tickets was purged normally")
+        print(
+            f"Held {totals['held_unverified']} landing(s) that did not "
+            f"verify and {totals['held_unchecked']} IRODS did not answer "
+            f"for; the rest of their tickets was purged normally"
+        )
 
     if totals["skipped"]:
         both = " in both places" if args.local else " in IRODS"
-        print(f"Skipped {totals['skipped']} ticket(s) already purged{both} "
-              f"(--full-scan to probe them anyway)")
+        print(
+            f"Skipped {totals['skipped']} ticket(s) already purged{both} "
+            f"(--full-scan to probe them anyway)"
+        )
 
     if totals["verified"]:
-        print(f"Verified {totals['verified']} ticket(s) against permanent "
-              f"storage first")
+        print(
+            f"Verified {totals['verified']} ticket(s) against permanent "
+            f"storage first"
+        )
 
     if totals["unchecked"]:
         # Deliberately not a non-zero exit, unlike a refusal. This is the
@@ -1350,59 +1435,87 @@ def main() -> None:
         # already carries it, and the exit code is nobody's signal here -- if
         # this job is ever wrapped in cron_notify.py, exiting 1 would just
         # duplicate an alert the script has already sent.
-        print(f"Skipped {totals['unchecked']} ticket(s) IRODS did not answer "
-              f"for; they stay eligible and the next run retries them")
+        print(
+            f"Skipped {totals['unchecked']} ticket(s) IRODS did not answer "
+            f"for; they stay eligible and the next run retries them"
+        )
 
     if totals["unverified"]:
         # Non-zero exit, and say it out loud: this is the safety net firing.
-        notify(args, f"Landing purge ({args.server}): REFUSED "
-                     f"{totals['unverified']} ticket(s) whose permanent copies "
-                     f"did not verify -- landings NOT deleted. Removed "
-                     f"{totals['removed']} collection(s) from the rest, "
-                     f"{human(totals['freed'])}. Investigate before re-running.")
+        notify(
+            args,
+            f"Landing purge ({args.server}): REFUSED "
+            f"{totals['unverified']} ticket(s) whose permanent copies "
+            f"did not verify -- landings NOT deleted. Removed "
+            f"{totals['removed']} collection(s) from the rest, "
+            f"{human(totals['freed'])}. Investigate before re-running.",
+        )
         sys.exit(1)
 
     # Only report a run that did something. A nightly "nothing to do" would
     # train the channel to be ignored. An unreachable ticket counts as
     # something: it is the one outcome where the run looks clean and silently
     # did less than it was asked to.
-    if (totals["removed"] or totals["local_removed"] or totals["stalled"]
-            or totals["failed"] or totals["unchecked"]):
-        summary = (f"Landing purge ({args.server}): removed "
-                   f"{totals['removed']} landing collection(s) across "
-                   f"{totals['tickets']} ticket(s), {human(totals['freed'])}")
+    if (
+        totals["removed"]
+        or totals["local_removed"]
+        or totals["stalled"]
+        or totals["failed"]
+        or totals["unchecked"]
+    ):
+        summary = (
+            f"Landing purge ({args.server}): removed "
+            f"{totals['removed']} landing collection(s) across "
+            f"{totals['tickets']} ticket(s), {human(totals['freed'])}"
+        )
         if args.local:
-            summary += (f"; {totals['local_removed']} local director(ies), "
-                        f"{human(totals['local_freed'])}")
+            summary += (
+                f"; {totals['local_removed']} local director(ies), "
+                f"{human(totals['local_freed'])}"
+            )
         if totals["held_unverified"] or totals["held_unchecked"]:
-            summary += (f"; held {totals['held_unverified']} unverified and "
-                        f"{totals['held_unchecked']} unreachable landing(s)")
+            summary += (
+                f"; held {totals['held_unverified']} unverified and "
+                f"{totals['held_unchecked']} unreachable landing(s)"
+            )
         if totals["abandoned"]:
-            summary += (f"; {totals['abandoned']} abandoned landing(s) deleted "
-                        f"UNVERIFIED on an administrator's decision")
+            summary += (
+                f"; {totals['abandoned']} abandoned landing(s) deleted "
+                f"UNVERIFIED on an administrator's decision"
+            )
         if totals["local_failed"]:
             summary += f"; {totals['local_failed']} local removal(s) failed"
         if totals["failed"]:
-            summary += (f"; {totals['failed']} IRODS removal(s) FAILED and "
-                        f"will fail again until fixed by hand -- see the log")
+            summary += (
+                f"; {totals['failed']} IRODS removal(s) FAILED and "
+                f"will fail again until fixed by hand -- see the log"
+            )
         if totals["stalled"]:
-            summary += (f"; {totals['stalled']} collection(s) stalled past "
-                        f"{REMOVE_TIMEOUT}s and will be retried next run")
+            summary += (
+                f"; {totals['stalled']} collection(s) stalled past "
+                f"{REMOVE_TIMEOUT}s and will be retried next run"
+            )
         if totals["unchecked"]:
-            summary += (f"; skipped {totals['unchecked']} ticket(s) IRODS did "
-                        f"not answer for, retried next run")
+            summary += (
+                f"; skipped {totals['unchecked']} ticket(s) IRODS did "
+                f"not answer for, retried next run"
+            )
         notify(args, summary)
 
     if totals["stalled"]:
-        print(f"{totals['stalled']} collection(s) STALLED past "
-              f"{REMOVE_TIMEOUT}s and were skipped. Re-running retries them; "
-              f"already-removed ones are skipped, so it is safe to repeat.")
+        print(
+            f"{totals['stalled']} collection(s) STALLED past "
+            f"{REMOVE_TIMEOUT}s and were skipped. Re-running retries them; "
+            f"already-removed ones are skipped, so it is safe to repeat."
+        )
 
     if not args.delete:
         print("Nothing was deleted. Re-run with --delete to act.")
     elif not args.force:
-        print("Deleted to the IRODS trash; empty it to reclaim the space. "
-              "Local directories, if any, are gone outright.")
+        print(
+            "Deleted to the IRODS trash; empty it to reclaim the space. "
+            "Local directories, if any, are gone outright."
+        )
 
 
 # --------------------------------------------------

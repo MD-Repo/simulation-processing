@@ -15,7 +15,9 @@ import sys
 
 import pytest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(
+    0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+)
 
 import generate_topology as gt  # noqa: E402
 
@@ -29,7 +31,13 @@ def two_alanines(in_order: bool) -> str:
     """A dipeptide, each residue's atoms together or every heavy atom first."""
 
     def heavy(r):
-        return [("N", r, 0), ("CA", r, 1.5), ("C", r, 3), ("O", r, 3.5), ("CB", r, 1.5)]
+        return [
+            ("N", r, 0),
+            ("CA", r, 1.5),
+            ("C", r, 3),
+            ("O", r, 3.5),
+            ("CB", r, 1.5),
+        ]
 
     def hyd(r):
         return [
@@ -48,7 +56,15 @@ def two_alanines(in_order: bool) -> str:
     for i, (name, res, x) in enumerate(atoms):
         lines.append(
             "ATOM  %5d  %-3s ALA A%4d    %8.3f%8.3f%8.3f  1.00  0.00          %2s"
-            % (i + 1, name, res, x + (res - 1) * 3.8, float(i % 3), 0.0, name[0])
+            % (
+                i + 1,
+                name,
+                res,
+                x + (res - 1) * 3.8,
+                float(i % 3),
+                0.0,
+                name[0],
+            )
         )
     return "\n".join(lines) + "\nEND\n"
 
@@ -58,7 +74,17 @@ def two_alanines(in_order: bool) -> str:
 ALANINE_BONDS = [
     [a + o, b + o]
     for o in (0, 10)
-    for a, b in [[0, 1], [1, 2], [2, 3], [1, 4], [0, 5], [1, 6], [4, 7], [4, 8], [4, 9]]
+    for a, b in [
+        [0, 1],
+        [1, 2],
+        [2, 3],
+        [1, 4],
+        [0, 5],
+        [1, 6],
+        [4, 7],
+        [4, 8],
+        [4, 9],
+    ]
 ]
 
 
@@ -153,16 +179,25 @@ def test_wrap_safe_gives_each_block_past_the_wrap_its_own_chain(tmp_path):
 
     out = [l for l in dest.read_text().splitlines() if l.startswith("ATOM")]
     keys = [(l[21], l[22:26]) for l in out]
-    assert len(set(keys)) == len(keys), "every (chain, number) pair is distinct"
+    assert len(set(keys)) == len(
+        keys
+    ), "every (chain, number) pair is distinct"
     assert keys[0] == ("A", "   1")
-    assert keys[9998] == ("A", "9999"), "the first 9999 residues keep their chain"
+    assert keys[9998] == (
+        "A",
+        "9999",
+    ), "the first 9999 residues keep their chain"
     assert keys[9999] == ("B", "   1"), "the 10000th starts the next block"
     assert keys[19997] == ("B", "9999")
     assert keys[19998] == ("C", "   1")
-    assert src.read_text().count("SOL A") == 20001, "the PDB itself is untouched"
+    assert (
+        src.read_text().count("SOL A") == 20001
+    ), "the PDB itself is untouched"
 
 
-def test_wrapped_single_model_is_renumbered_before_markers_are_removed(tmp_path):
+def test_wrapped_single_model_is_renumbered_before_markers_are_removed(
+    tmp_path,
+):
     """A marker-stripped parse can hide repeated residue keys at ENDMDL."""
 
     lines = ["MODEL        1"]
@@ -190,12 +225,30 @@ def subunits(n: int) -> str:
     lines, serial = ["MODEL        1"], 0
     for s in range(n):
         for res in (1, 2):
-            for name, x in [("N", 0), ("CA", 1.5), ("C", 3), ("O", 3.5), ("CB", 1.5),
-                            ("H", -0.5), ("HA", 1.5), ("HB1", 1), ("HB2", 2), ("HB3", 1.5)]:
+            for name, x in [
+                ("N", 0),
+                ("CA", 1.5),
+                ("C", 3),
+                ("O", 3.5),
+                ("CB", 1.5),
+                ("H", -0.5),
+                ("HA", 1.5),
+                ("HB1", 1),
+                ("HB2", 2),
+                ("HB3", 1.5),
+            ]:
                 serial += 1
                 lines.append(
                     "ATOM  %5d  %-3s ALA A%4d    %8.3f%8.3f%8.3f  1.00  0.00          %2s"
-                    % (serial, name, res, x + (res - 1) * 3.8 + s * 20, float(serial % 3), 0.0, name[0])
+                    % (
+                        serial,
+                        name,
+                        res,
+                        x + (res - 1) * 3.8 + s * 20,
+                        float(serial % 3),
+                        0.0,
+                        name[0],
+                    )
                 )
     return "\n".join(lines) + "\nTER\nENDMDL\nEND\n"
 
@@ -217,7 +270,9 @@ def test_an_oligomer_frame_with_subunits_sharing_a_chain_is_read(tmp_path):
 
 
 def test_several_models_are_not_read_as_one(tmp_path):
-    two = subunits(4).replace("ENDMDL\nEND\n", "ENDMDL\n") + subunits(4).replace("MODEL        1", "MODEL        2")
+    two = subunits(4).replace("ENDMDL\nEND\n", "ENDMDL\n") + subunits(
+        4
+    ).replace("MODEL        1", "MODEL        2")
     src, dest = tmp_path / "m.pdb", tmp_path / "one.pdb"
     src.write_text(two)
 
@@ -266,13 +321,19 @@ def test_command_takes_stated_bonds_from_a_json_file(tmp_path):
     p = run("--structure", str(pdb), "--out", str(psf), "--bonds", str(bonds))
 
     assert p.returncode == 0, p.stderr
-    assert json.loads(p.stdout.strip().splitlines()[-1])["bonds_from"] == "stated"
+    assert (
+        json.loads(p.stdout.strip().splitlines()[-1])["bonds_from"]
+        == "stated"
+    )
     assert psf_bond_count(psf) == 18
 
 
 def test_an_unreadable_structure_exits_1_with_the_reason(tmp_path):
     p = run(
-        "--structure", str(tmp_path / "missing.pdb"), "--out", str(tmp_path / "s.psf")
+        "--structure",
+        str(tmp_path / "missing.pdb"),
+        "--out",
+        str(tmp_path / "s.psf"),
     )
 
     assert p.returncode == 1

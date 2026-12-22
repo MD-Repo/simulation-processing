@@ -10,7 +10,9 @@ import sys
 
 import pytest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(
+    0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+)
 
 import psf_elements as pe  # noqa: E402
 
@@ -51,7 +53,9 @@ def pdb_of(tmp_path, names):
     """A PDB of the atoms with a blank element column, as MDAnalysis writes
     one from a .psf."""
 
-    lines = ["CRYST1   10.000   10.000   10.000  90.00  90.00  90.00 P 1           1"]
+    lines = [
+        "CRYST1   10.000   10.000   10.000  90.00  90.00  90.00 P 1           1"
+    ]
     for i, n in enumerate(names):
         lines.append(
             "ATOM  %5d %-4s RES X   1       0.000   0.000   0.000  1.00  0.00      SEG "
@@ -69,7 +73,9 @@ def element_columns(pdb):
         for line in fh:
             line = line.rstrip("\n")
             if line.startswith("ATOM  "):
-                assert len(line) == 80, f"line is {len(line)} columns: {line!r}"
+                assert (
+                    len(line) == 80
+                ), f"line is {len(line)} columns: {line!r}"
                 cols.append(line[76:80])
     return cols
 
@@ -98,7 +104,17 @@ def test_elements_come_from_masses_not_names(tmp_path):
             "ION 6 CLA CLA CLA -1.00 35.45",
             "LIG 7 LP LP1 LP 0.00 0.000",  # a massless site
         ],
-        [(1, 2), (1, 3), (1, 4), (5, 6), (5, 7), (9, 10), (9, 11), (10, 11), (1, 14)],
+        [
+            (1, 2),
+            (1, 3),
+            (1, 4),
+            (5, 6),
+            (5, 7),
+            (9, 10),
+            (9, 11),
+            (10, 11),
+            (1, 14),
+        ],
     )
     pdb = pdb_of(
         tmp_path,
@@ -172,7 +188,9 @@ def test_elements_are_not_guessed(tmp_path):
         pe.fill_elements(pdb_of(tmp_path, ["BB"]), psf)
 
     psf = psf_of(
-        tmp_path, ["A 1 ALA N NH1 -0.47 14.007", "A 1 ALA C C 0.51 12.011"], [(1, 2)]
+        tmp_path,
+        ["A 1 ALA N NH1 -0.47 14.007", "A 1 ALA C C 0.51 12.011"],
+        [(1, 2)],
     )
     with pytest.raises(pe.ElementError, match="holds 1 atoms and 2"):
         pe.fill_elements(pdb_of(tmp_path, ["N"]), psf)

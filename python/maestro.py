@@ -200,7 +200,9 @@ class _Parser:
         except MaestroError as e:
             raise MaestroError(f"expected {want!r}: {e}")
         if t.text != want or t.quoted:
-            raise MaestroError(f"expected {want!r}, got {t.text!r} at token {self.i}")
+            raise MaestroError(
+                f"expected {want!r}, got {t.text!r} at token {self.i}"
+            )
 
     def schema(self) -> list[tuple[str, str]]:
         """Field names up to ":::", split into (kind, key)."""
@@ -208,7 +210,9 @@ class _Parser:
         while self.peek() != ":::":
             n = self.next().text
             if len(n) < 2 or n[1] != "_" or n[0] not in "birs":
-                raise MaestroError(f"line predicted a schema, but {n!r} is not a field")
+                raise MaestroError(
+                    f"line predicted a schema, but {n!r} is not a field"
+                )
             fields.append((n[0], n[2:]))
         self.expect(":::")
         return fields
@@ -332,7 +336,9 @@ class System:
     # and without repeats, in file order: "OPLS3e_REASSIGN", "S-OPLS".
     forcefields: list[str] = field(default_factory=list)
 
-    def atoms(self) -> tuple[list[Particle], list[tuple[int, int]], list[int]]:
+    def atoms(
+        self,
+    ) -> tuple[list[Particle], list[tuple[int, int]], list[int]]:
         """The structure without its virtual sites, as msys's structure-only
         load does: the particles with an atomic number above 0, and the bonds
         between them, renumbered. keep holds each atom's index in the full
@@ -346,7 +352,9 @@ class System:
                 atoms.append(p)
                 keep.append(i)
         bonds = [
-            (remap[a], remap[b]) for a, b in self.bonds if a in remap and b in remap
+            (remap[a], remap[b])
+            for a, b in self.bonds
+            if a in remap and b in remap
         ]
         return atoms, bonds, keep
 
@@ -393,9 +401,15 @@ def parse(text: str) -> System:
     bonds: set[tuple[int, int]] = set()
     component = -1
 
-    def add(chain, segid, resid, resname, name, insertion, anum, x, y, z, pseudo):
+    def add(
+        chain, segid, resid, resname, name, insertion, anum, x, y, z, pseudo
+    ):
         chain, segid = chain.strip(), segid.strip()
-        resname, name, insertion = resname.strip(), name.strip(), insertion.strip()
+        resname, name, insertion = (
+            resname.strip(),
+            name.strip(),
+            insertion.strip(),
+        )
         ck = (component, chain, segid)
         ci = chains.setdefault(ck, len(chains))
         rk = (ci, resid, resname, insertion)

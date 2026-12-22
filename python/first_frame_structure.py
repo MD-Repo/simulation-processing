@@ -71,10 +71,18 @@ def get_args() -> Args:
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     parser.add_argument(
-        "-t", "--topology", required=True, metavar="FILE", help="Topology file"
+        "-t",
+        "--topology",
+        required=True,
+        metavar="FILE",
+        help="Topology file",
     )
     parser.add_argument(
-        "-f", "--trajectory", required=True, metavar="FILE", help="Trajectory file"
+        "-f",
+        "--trajectory",
+        required=True,
+        metavar="FILE",
+        help="Trajectory file",
     )
     parser.add_argument(
         "-o", "--out", required=True, metavar="PDB", help="Structure to write"
@@ -117,7 +125,9 @@ def main() -> None:
 
     try:
         report = write(args.topology, args.trajectory, args.out)
-    except Exception as e:  # write() staged its output: nothing is left behind
+    except (
+        Exception
+    ) as e:  # write() staged its output: nothing is left behind
         # The reason is the last line of stderr, so it has to be one line.
         reason = " ".join(str(e).split())
         sys.stderr.write(

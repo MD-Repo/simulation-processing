@@ -74,7 +74,11 @@ def get_args() -> Args:
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     parser.add_argument(
-        "-s", "--tpr", required=True, metavar="TPR", help="The whole system's run input"
+        "-s",
+        "--tpr",
+        required=True,
+        metavar="TPR",
+        help="The whole system's run input",
     )
     parser.add_argument(
         "-l",
@@ -84,10 +88,17 @@ def get_args() -> Args:
         help="MDAnalysis selection of the saved atoms",
     )
     parser.add_argument(
-        "-o", "--out", required=True, metavar="TPR", help="Reduced run input to write"
+        "-o",
+        "--out",
+        required=True,
+        metavar="TPR",
+        help="Reduced run input to write",
     )
     parser.add_argument(
-        "-g", "--gmx", default=os.environ.get("GMX", "gmx"), help="GROMACS executable"
+        "-g",
+        "--gmx",
+        default=os.environ.get("GMX", "gmx"),
+        help="GROMACS executable",
     )
     a = parser.parse_args()
     return Args(a.tpr, a.selection, a.out, a.gmx)
@@ -154,7 +165,9 @@ def reduce(tpr: str, selection: str, out: str, gmx: str = "gmx") -> Report:
     # onto out only once its atom count is the selection's, so a cut that
     # fails the check leaves a .tpr already at out as it was.
     stage = outputs.staged(out)
-    with tempfile.TemporaryDirectory(prefix="reduce-tpr-") as scratch, stage as cut:
+    with tempfile.TemporaryDirectory(
+        prefix="reduce-tpr-"
+    ) as scratch, stage as cut:
         ndx = os.path.join(scratch, "saved.ndx")
         write_index(ndx, indices)
         p = subprocess.run(
@@ -192,7 +205,9 @@ def reduce(tpr: str, selection: str, out: str, gmx: str = "gmx") -> Report:
 def main() -> None:
     args = get_args()
     if shutil.which(args.gmx) is None:
-        sys.stderr.write(f"GROMACS is not available: no {args.gmx} on the PATH\n")
+        sys.stderr.write(
+            f"GROMACS is not available: no {args.gmx} on the PATH\n"
+        )
         sys.exit(2)
     try:
         import MDAnalysis  # noqa: F401
@@ -201,7 +216,9 @@ def main() -> None:
         sys.exit(2)
     try:
         report = reduce(args.tpr, args.selection, args.out, args.gmx)
-    except Exception as e:  # reduce() staged its output: nothing is left behind
+    except (
+        Exception
+    ) as e:  # reduce() staged its output: nothing is left behind
         sys.stderr.write(
             f"reducing {os.path.basename(args.tpr)}: {' '.join(str(e).split())}\n"
         )

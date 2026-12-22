@@ -34,7 +34,11 @@ class FakeQuery:
 
     def get_results(self):
         for name, size, created in sorted(self._rows, key=lambda r: r[2]):
-            yield {DataObject.name: name, DataObject.size: size, DataObject.create_time: created}
+            yield {
+                DataObject.name: name,
+                DataObject.size: size,
+                DataObject.create_time: created,
+            }
 
 
 class FakeSession:
@@ -55,7 +59,9 @@ def test_get_args_defaults_are_staging_scoped(monkeypatch):
 
     assert args.server == "staging"
     assert args.lock_file.endswith("drain_process_queue-staging.lock")
-    assert args.record_file.endswith(os.path.join("bundles2", "staging", "processed.tsv"))
+    assert args.record_file.endswith(
+        os.path.join("bundles2", "staging", "processed.tsv")
+    )
     assert args.log_dir.endswith(os.path.join("bundles2", "staging"))
     assert args.dry_run is False
 
@@ -69,11 +75,15 @@ def test_dry_run_implies_verbose(monkeypatch):
 
 
 def test_prod_scopes_lock_and_record_separately(monkeypatch):
-    monkeypatch.setattr(sys, "argv", ["process_bundles2.py", "--server", "prod"])
+    monkeypatch.setattr(
+        sys, "argv", ["process_bundles2.py", "--server", "prod"]
+    )
     args = pb.get_args()
 
     assert args.lock_file.endswith("drain_process_queue-prod.lock")
-    assert args.record_file.endswith(os.path.join("bundles2", "prod", "processed.tsv"))
+    assert args.record_file.endswith(
+        os.path.join("bundles2", "prod", "processed.tsv")
+    )
 
 
 # --------------------------------------------------
@@ -96,7 +106,9 @@ def test_append_record_then_load_record_roundtrips(tmp_path):
 
     assert pb.load_record(str(path)) == {"sim001": "done", "sim002": "failed"}
     lines = path.read_text().splitlines()
-    assert lines[0] == "timestamp\tresult\tbundle\tdetail", "one header, first"
+    assert (
+        lines[0] == "timestamp\tresult\tbundle\tdetail"
+    ), "one header, first"
     assert len(lines) == 3, "the detail is flattened to one line"
     assert lines[2].endswith("\tmdr-process exited 1")
 

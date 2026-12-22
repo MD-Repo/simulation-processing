@@ -78,7 +78,11 @@ def get_args() -> Args:
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     parser.add_argument(
-        "-f", "--trajectory", required=True, metavar="FILE", help="Trajectory to split"
+        "-f",
+        "--trajectory",
+        required=True,
+        metavar="FILE",
+        help="Trajectory to split",
     )
     parser.add_argument(
         "-o", "--out-template", required=True, metavar="TEMPLATE",
@@ -89,7 +93,8 @@ def get_args() -> Args:
         # Exit 1, not argparse's 2: a bad value is this run's refusal, and the
         # contract keeps 2 for an environment that lacks something.
         sys.stderr.write(
-            "--out-template needs {k}, or every piece would be one file" + "\n"
+            "--out-template needs {k}, or every piece would be one file"
+            + "\n"
         )
         sys.exit(1)
     return Args(a.trajectory, a.out_template)

@@ -150,7 +150,9 @@ def reconcile(cur, delete: bool) -> int:
     cur.execute(
         "select id, log_file from md_process_job where log_file is not null"
     )
-    missing = [r["id"] for r in cur.fetchall() if not os.path.isfile(r["log_file"])]
+    missing = [
+        r["id"] for r in cur.fetchall() if not os.path.isfile(r["log_file"])
+    ]
 
     if missing and delete:
         cur.execute(
@@ -169,7 +171,9 @@ def main() -> None:
     # Beside this file, so the cron line needs no "cd" (see the note in
     # purge_processed_landings.py -- explicit, not because the cwd would break
     # it).
-    load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
+    load_dotenv(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+    )
 
     env_key = "PRODUCTION_DSN" if args.server == "prod" else "STAGING_DSN"
     dsn = os.environ.get(env_key)
@@ -181,8 +185,10 @@ def main() -> None:
     freed = sum(os.path.getsize(p) for p in expired)
 
     verb = "Deleting" if args.delete else "DRY RUN (pass --delete to remove):"
-    say(f"{verb} {len(expired)} log(s) older than {args.days} days in "
-        f"{log_dir}, {human(freed)}")
+    say(
+        f"{verb} {len(expired)} log(s) older than {args.days} days in "
+        f"{log_dir}, {human(freed)}"
+    )
 
     removed = 0
     for path in expired:
@@ -193,8 +199,10 @@ def main() -> None:
             except OSError as e:
                 say(f"  FAILED to remove {path}: {e}")
                 continue
-        say(f"  {'removed' if args.delete else 'would remove'} "
-            f"{os.path.basename(path)}")
+        say(
+            f"  {'removed' if args.delete else 'would remove'} "
+            f"{os.path.basename(path)}"
+        )
 
     conn = psycopg2.connect(dsn)
     conn.autocommit = True
@@ -203,8 +211,10 @@ def main() -> None:
     try:
         stale = reconcile(cur, args.delete)
         if stale:
-            say(f"{'Nulled' if args.delete else 'Would null'} log_file on "
-                f"{stale} row(s) whose log is no longer on disk")
+            say(
+                f"{'Nulled' if args.delete else 'Would null'} log_file on "
+                f"{stale} row(s) whose log is no longer on disk"
+            )
     finally:
         conn.close()
 

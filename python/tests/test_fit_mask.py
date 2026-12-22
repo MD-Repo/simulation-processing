@@ -57,13 +57,32 @@ def test_the_strip_list_is_unchanged():
 
 def test_bound_metals_are_not_stripped():
     """Zn2+ in a zinc finger, Ca2+ in an EF hand: kept in minimal.pdb"""
-    for name in ("CA", "Ca2+", "CAL", "ZN", "Zn2+", "ZN2", "CU", "MN", "NI", "Fe2+"):
+    for name in (
+        "CA",
+        "Ca2+",
+        "CAL",
+        "ZN",
+        "Zn2+",
+        "ZN2",
+        "CU",
+        "MN",
+        "NI",
+        "Fe2+",
+    ):
         assert name not in c.KNOWN_IONS
 
 
 def test_the_fit_leaves_out_every_ion_and_lipid():
     excluded = _excluded_residues(c.backbone_fit_mask({"CA", "C", "N", "O"}))
-    for name in STRIPPED_IONS + ["CA", "Ca2+", "CAL", "ZN", "ZN2", "POT", "IOD"]:
+    for name in STRIPPED_IONS + [
+        "CA",
+        "Ca2+",
+        "CAL",
+        "ZN",
+        "ZN2",
+        "POT",
+        "IOD",
+    ]:
         assert name in excluded
     for name in c.KNOWN_LIPIDS:
         assert name in excluded

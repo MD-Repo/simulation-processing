@@ -84,7 +84,11 @@ def test_agent_list_is_a_sorted_subset_of_simulations(dirs):
     index = read_index(build_dir)
     assert set(index["agent_imported"]) <= set(index["simulations"])
     assert index["agent_imported"] == sorted(index["agent_imported"])
-    assert index["agent_imported"] == ["MDR00000008", "MDR00000900", "MDR00012000"]
+    assert index["agent_imported"] == [
+        "MDR00000008",
+        "MDR00000900",
+        "MDR00012000",
+    ]
 
 
 def test_existing_keys_unchanged(dirs):
@@ -93,7 +97,13 @@ def test_existing_keys_unchanged(dirs):
     record(sim_dir, 2, is_agent_imported=True)
     E.write_index(str(build_dir), str(sim_dir), "prod")
     index = read_index(build_dir)
-    assert list(index)[:5] == ["generated", "server", "count", "visibility", "simulations"]
+    assert list(index)[:5] == [
+        "generated",
+        "server",
+        "count",
+        "visibility",
+        "simulations",
+    ]
     assert index["server"] == "prod"
     assert index["count"] == 1
     assert index["visibility"] == (

@@ -151,7 +151,11 @@ def get_args() -> Args:
         help="The run's _trj directory (holding clickme.dtr); without it only the PDB is written",
     )
     parser.add_argument(
-        "-p", "--out-pdb", required=True, metavar="PDB", help="Structure to write"
+        "-p",
+        "--out-pdb",
+        required=True,
+        metavar="PDB",
+        help="Structure to write",
     )
     parser.add_argument(
         "-x",
@@ -313,7 +317,9 @@ def write_pdb(fh, atoms: list[Particle], box: maestro.Box) -> None:
 
 
 # --------------------------------------------------
-def copy_frames(dtr: str, out: str, particles: int, keep, ref, bonds) -> Frames:
+def copy_frames(
+    dtr: str, out: str, particles: int, keep, ref, bonds
+) -> Frames:
     """Copy the .dtr to an .xtc keeping the atoms `keep`, and measure the
     mapping against the .cms coordinates `ref` (angstroms) and the bonds."""
 
@@ -376,7 +382,12 @@ def copy_frames(dtr: str, out: str, particles: int, keep, ref, bonds) -> Frames:
 
     dt = float(np.median(np.diff(times))) if len(times) > 1 else 0.0
     return Frames(
-        frames, times[0] if times else 0.0, dt, best_frame, best_spread, bond_p99
+        frames,
+        times[0] if times else 0.0,
+        dt,
+        best_frame,
+        best_spread,
+        bond_p99,
     )
 
 
@@ -407,7 +418,9 @@ def convert(cms: str, trajectory: Optional[str], out_pdb: str, out_xtc: Optional
         with open(stack.enter_context(outputs.staged(out_pdb)), "w") as fh:
             write_pdb(fh, atoms, system.box)
         if out_bonds:
-            with open(stack.enter_context(outputs.staged(out_bonds)), "w") as fh:
+            with open(
+                stack.enter_context(outputs.staged(out_bonds)), "w"
+            ) as fh:
                 json.dump([list(b) for b in bonds], fh)
         if trajectory:
             dtr = trajectory
@@ -415,7 +428,9 @@ def convert(cms: str, trajectory: Optional[str], out_pdb: str, out_xtc: Optional
                 dtr = os.path.join(dtr, "clickme.dtr")
             ref = [(p.x, p.y, p.z) for p in atoms]
             xtc = stack.enter_context(outputs.staged(out_xtc))
-            frames = copy_frames(dtr, xtc, len(system.particles), keep, ref, bonds)
+            frames = copy_frames(
+                dtr, xtc, len(system.particles), keep, ref, bonds
+            )
             # Either check establishes the mapping: the .cms matching a frame,
             # or, for a .cms from outside the saved frames, sane bond lengths.
             if frames.match_spread > MAX_MATCH_SPREAD and (
@@ -458,11 +473,19 @@ def main() -> None:
 
     try:
         result = convert(
-            args.cms, args.trajectory, args.out_pdb, args.out_xtc, args.out_bonds
+            args.cms,
+            args.trajectory,
+            args.out_pdb,
+            args.out_xtc,
+            args.out_bonds,
         )
-    except Exception as e:  # convert() staged its outputs: none is left behind
+    except (
+        Exception
+    ) as e:  # convert() staged its outputs: none is left behind
         reason = " ".join(str(e).split())
-        sys.stderr.write(f"converting {os.path.basename(args.cms)}: {reason}\n")
+        sys.stderr.write(
+            f"converting {os.path.basename(args.cms)}: {reason}\n"
+        )
         sys.exit(1)
     print(json.dumps(result._asdict()))
 

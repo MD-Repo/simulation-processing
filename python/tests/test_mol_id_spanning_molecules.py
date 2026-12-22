@@ -35,11 +35,15 @@ def _embedded(smiles: str):
     return m
 
 
-def _pdb_lines(m, residue_of: dict, names: dict, first_serial: int = 1) -> str:
+def _pdb_lines(
+    m, residue_of: dict, names: dict, first_serial: int = 1
+) -> str:
     """ATOM lines, no CONECT, for atoms grouped by residue in `residue_of`
     ({atom index: (resname, resid)}), written residue by residue."""
     pos = m.GetConformer().GetPositions()
-    order = sorted(range(m.GetNumAtoms()), key=lambda i: (residue_of[i][1], i))
+    order = sorted(
+        range(m.GetNumAtoms()), key=lambda i: (residue_of[i][1], i)
+    )
     out = []
     for serial, i in enumerate(order, first_serial):
         a = m.GetAtomWithIdx(i)
@@ -103,7 +107,9 @@ def _split(smiles: str, parts: list) -> str:
 
 
 # H-D-Ala-Sar-D-Ala-MeLeu-OH: cyclosporin's residues, the review's example
-TETRAPEPTIDE = "C[C@@H](N)C(=O)N(C)CC(=O)N[C@H](C)C(=O)N(C)[C@@H](CC(C)C)C(=O)O"
+TETRAPEPTIDE = (
+    "C[C@@H](N)C(=O)N(C)CC(=O)N[C@H](C)C(=O)N(C)[C@@H](CC(C)C)C(=O)O"
+)
 TETRAPEPTIDE_NAMES = ["DAL", "SAR", "DAL", "MLE"]
 
 
@@ -111,11 +117,15 @@ def _read(tmp_path, text: str):
     path = tmp_path / "ligand.pdb"
     path.write_text(text + "END\n")
     notes, peptides = [], []
-    found = mol_id.structure_to_smiles(str(path), notes=notes, peptides=peptides)
+    found = mol_id.structure_to_smiles(
+        str(path), notes=notes, peptides=peptides
+    )
     return found, peptides, notes
 
 
-def test_a_peptide_of_nonstandard_residues_is_one_ligand_by_sequence(tmp_path):
+def test_a_peptide_of_nonstandard_residues_is_one_ligand_by_sequence(
+    tmp_path,
+):
     """It came back as three ligands: DAL C[C@@H](C=O)N, an aminoaldehyde,
     MLE and SAR likewise, the second DAL dropped."""
 
@@ -230,7 +240,9 @@ def test_a_glycan_is_refused_and_a_ligand_beside_it_is_still_read(tmp_path):
     found, peptides, notes = _read(tmp_path, glycan + benzamidine)
 
     assert [f["resname"] for f in found] == ["BEN"]
-    assert found[0]["inchikey"] == mol_id._inchikey_from_smiles("NC(=N)c1ccccc1")
+    assert found[0]["inchikey"] == mol_id._inchikey_from_smiles(
+        "NC(=N)c1ccccc1"
+    )
     assert peptides == []
     assert any("NAG 1 and NDG 2" in n and "glycan" in n for n in notes)
 
@@ -261,7 +273,9 @@ def test_two_ligands_in_contact_are_still_two(tmp_path):
     assert peptides == [] and notes == []
 
 
-def test_the_command_line_writes_a_peptide_beside_the_small_molecules(tmp_path):
+def test_the_command_line_writes_a_peptide_beside_the_small_molecules(
+    tmp_path,
+):
     """`both --outfile` is what mdr-process reads: {structure, name} for a
     small molecule, {peptide} for a peptide ligand."""
 
@@ -278,4 +292,6 @@ def test_the_command_line_writes_a_peptide_beside_the_small_molecules(tmp_path):
 
     assert done.returncode == 0, done.stderr
     assert [list(e) for e in json.loads(out.read_text())] == [["peptide"]]
-    assert "[mdrepo] note=Residues DAL 1, SAR 2, DAL 3 and MLE 4" in done.stderr
+    assert (
+        "[mdrepo] note=Residues DAL 1, SAR 2, DAL 3 and MLE 4" in done.stderr
+    )

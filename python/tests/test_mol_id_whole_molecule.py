@@ -64,7 +64,9 @@ def test_the_selection_keeps_its_own_positions():
     assert np.array_equal(sel.positions, before)
 
 
-def test_a_molecule_longer_than_half_the_box_is_walked_along_its_bonds(tmp_path):
+def test_a_molecule_longer_than_half_the_box_is_walked_along_its_bonds(
+    tmp_path,
+):
     """A chain of 6 atoms 1.5 A apart (7.5 A) in a 10 A cell, its last two
     atoms wrapped. Placed each nearest the atom it was reached from, the
     chain is straight again; placed nearest the FIRST atom, as a single
@@ -83,7 +85,9 @@ def test_a_molecule_longer_than_half_the_box_is_walked_along_its_bonds(tmp_path)
     u = mda.Universe(str(pdb))
     got = mol_id._whole_positions(u.atoms)
     assert got is not None
-    np.testing.assert_allclose(got[:, 0], [0.5, 2.0, 3.5, 5.0, 6.5, 8.0], atol=1e-3)
+    np.testing.assert_allclose(
+        got[:, 0], [0.5, 2.0, 3.5, 5.0, 6.5, 8.0], atol=1e-3
+    )
 
     # Already whole: nothing to do
     u.atoms.positions = got

@@ -25,8 +25,12 @@ def test_released_gets_a_ticket():
 # --------------------------------------------------
 def test_hidden_simulations_refused():
     assert unreleased_reason(None) == "not in md_simulation"
-    assert unreleased_reason({**RELEASED, "is_public": False}) == "not approved"
-    assert unreleased_reason({**RELEASED, "is_embargoed": True}) == "embargoed"
+    assert (
+        unreleased_reason({**RELEASED, "is_public": False}) == "not approved"
+    )
+    assert (
+        unreleased_reason({**RELEASED, "is_embargoed": True}) == "embargoed"
+    )
     assert (
         unreleased_reason({**RELEASED, "is_placeholder": True})
         == "a placeholder"

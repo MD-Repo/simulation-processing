@@ -13,7 +13,9 @@ import pytest
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(HERE, "cpptraj_gmx_traj_manipulation.py")
-SIMPROC_PYTHON = os.path.expanduser("~/.local/share/mamba/envs/simproc/bin/python")
+SIMPROC_PYTHON = os.path.expanduser(
+    "~/.local/share/mamba/envs/simproc/bin/python"
+)
 
 
 def test_the_script_starts_under_this_interpreter():
@@ -31,7 +33,9 @@ def test_the_version_check_comes_before_any_other_import():
     assert lines[1].startswith("if sys.version_info < (3, 13):")
 
 
-@pytest.mark.skipif(not os.path.isfile(SIMPROC_PYTHON), reason="no simproc env")
+@pytest.mark.skipif(
+    not os.path.isfile(SIMPROC_PYTHON), reason="no simproc env"
+)
 def test_an_old_interpreter_is_told_what_to_install():
     out = subprocess.run(
         [SIMPROC_PYTHON, SCRIPT, "--help"], capture_output=True, text=True

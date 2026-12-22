@@ -11,7 +11,9 @@ import sys
 
 import pytest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(
+    0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 pytest.importorskip("MDAnalysis")
@@ -62,7 +64,9 @@ def test_a_top_is_gromacs_unless_it_is_amber(tmp_path):
     assert not ca.is_gromacs_top(str(tmp_path / "s.pdb"))
 
 
-def test_itp_counts_infer_the_system_for_top_and_explicit_format(tmp_path, monkeypatch):
+def test_itp_counts_infer_the_system_for_top_and_explicit_format(
+    tmp_path, monkeypatch
+):
     top, itp = tmp_path / "system.top", tmp_path / "system.itp"
     top.write_text("[ defaults ]\n1 2 yes 0.5 0.8333\n")
     itp.write_text("[ moleculetype ]\nMOL 3\n")
@@ -94,7 +98,10 @@ def test_count_command_reports_json_and_refuses_an_unreadable_file(tmp_path):
     psf.write_text(ten_atom_psf())
     script = os.path.join(HERE, "count_atoms.py")
 
-    assert report_of(run(script, "--file", str(psf))) == {"atoms": 10, "solvent": 0}
+    assert report_of(run(script, "--file", str(psf))) == {
+        "atoms": 10,
+        "solvent": 0,
+    }
 
     bad = tmp_path / "bad.pdb"
     bad.write_text("not a structure\n")
@@ -107,11 +114,14 @@ def test_count_command_reports_json_and_refuses_an_unreadable_file(tmp_path):
 def numbered_pdb(n: int, value: float) -> str:
     """n carbons, every coordinate value."""
 
-    return "".join(
-        "ATOM  %5d  CA  ALA A%4d    %8.3f%8.3f%8.3f  1.00  0.00           C\n"
-        % (i, i, value, value, value)
-        for i in range(1, n + 1)
-    ) + "END\n"
+    return (
+        "".join(
+            "ATOM  %5d  CA  ALA A%4d    %8.3f%8.3f%8.3f  1.00  0.00           C\n"
+            % (i, i, value, value, value)
+            for i in range(1, n + 1)
+        )
+        + "END\n"
+    )
 
 
 def test_a_structure_at_the_first_frame_deviates_by_nothing(tmp_path):
@@ -131,7 +141,9 @@ def test_a_structure_elsewhere_deviates_by_the_distance(tmp_path):
     dcd.write_bytes(numbered_dcd(10, 3))
 
     script = os.path.join(HERE, "frame_deviation.py")
-    report = report_of(run(script, "--structure", str(pdb), "--trajectory", str(dcd)))
+    report = report_of(
+        run(script, "--structure", str(pdb), "--trajectory", str(dcd))
+    )
 
     assert report["atoms"] == 10
     assert report["deviation"] == pytest.approx(3 * 3**0.5, abs=1e-3)
@@ -147,7 +159,9 @@ def test_a_run_is_fingerprinted_by_its_ca_atoms(tmp_path):
 
     assert report.n == 10
     assert len(report.first) == 40 and len(report.last) == 40
-    assert report == rs.signature(str(pdb), str(dcd), str(dcd)), "deterministic"
+    assert report == rs.signature(
+        str(pdb), str(dcd), str(dcd)
+    ), "deterministic"
 
 
 def test_a_run_fingerprint_excludes_calcium_ca_atoms(tmp_path):
@@ -171,6 +185,8 @@ def test_a_run_with_too_few_ca_atoms_has_no_fingerprint(tmp_path):
     dcd.write_bytes(numbered_dcd(10, 2))
 
     script = os.path.join(HERE, "run_signature.py")
-    report = report_of(run(script, "--topology", str(psf), "--first", str(dcd)))
+    report = report_of(
+        run(script, "--topology", str(psf), "--first", str(dcd))
+    )
 
     assert report == {"n": 0, "first": None, "last": None}

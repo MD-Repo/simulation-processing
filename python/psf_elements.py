@@ -155,7 +155,9 @@ def read_psf(path: str) -> PSFAtoms:
                     except ValueError:
                         i = 0
                     if i < 1 or i > natom:
-                        raise ElementError(f"{name}: {w!r} in its bonds is no atom")
+                        raise ElementError(
+                            f"{name}: {w!r} in its bonds is no atom"
+                        )
                     ids.append(i - 1)
             if len(ids) != 2 * n:
                 raise ElementError(
@@ -199,7 +201,9 @@ def settle_elements(t: PSFAtoms) -> tuple[list[str], list[int], int, int]:
             if abs(w - mass) <= WEIGHT_TOLERANCE
         )
         if len(near) != 1:
-            counted = f" ({mass:.3f} with its hydrogens')" if lent[i] != 0 else ""
+            counted = (
+                f" ({mass:.3f} with its hydrogens')" if lent[i] != 0 else ""
+            )
             match = " and ".join(near) if near else "no element"
             raise ElementError(
                 f"atom {i + 1} ({t.name[i]}, {t.residue[i]}) has mass {m:.3f}{counted}, "
@@ -225,7 +229,9 @@ def settle_elements(t: PSFAtoms) -> tuple[list[str], list[int], int, int]:
 
 
 # --------------------------------------------------
-def fill_elements(pdb: str, psf: str, atoms: Optional[list[int]] = None) -> Elements:
+def fill_elements(
+    pdb: str, psf: str, atoms: Optional[list[int]] = None
+) -> Elements:
     """Write the elements and formal charges the .psf settles into the PDB.
     The PDB's atoms are the topology's atoms `atoms`, in order, or all of them
     when atoms is None."""

@@ -85,7 +85,9 @@ def test_a_pdb_without_the_extra_points_is_a_mismatch(tmp_path):
     write_gro(tmp_path / "full.gro", 1068)
     write_xtc(tmp_path / "full.xtc", 1068)
     problems = c.check_atom_counts(str(tmp_path))
-    assert problems == ["full.pdb has 809 atoms, full.gro 1068, full.xtc 1068"]
+    assert problems == [
+        "full.pdb has 809 atoms, full.gro 1068, full.xtc 1068"
+    ]
 
 
 def test_a_file_that_cannot_be_read_is_reported(tmp_path):

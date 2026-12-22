@@ -1,0 +1,46 @@
+; Tiny made-up system for atom_table tests: residue numbers a .tpr keeps.
+; resnum.tpr: gmx grompp -f (integrator=md, nsteps=0, cutoff-scheme=Verlet)
+;   -c resnum.gro -p resnum.top -o resnum.tpr -maxwarn 5  (GROMACS 2025.4)
+; ions.tpr: the same without the Protein_chain_B molecules (three NA only).
+; one.tpr: one Protein_chain_B and no NA (the first 6 atoms of resnum.gro).
+; neg.tpr: a molecule type P (ALA -5, GLY -4) once, then NA (598) twice;
+;   gmx writes the NA as 1 and 2.
+[ defaults ]
+1 2 no 1.0 1.0
+
+[ atomtypes ]
+CX 6 12.011 0.0 A 0.34 0.36
+NX 7 14.007 0.0 A 0.33 0.29
+NA 11 22.990 0.0 A 0.25 0.35
+
+[ moleculetype ]
+Protein_chain_B 1
+
+[ atoms ]
+; nr type resnr  residue atom cgnr charge mass
+  1   NX   -11    MET     N    1   -0.3  14.007
+  2   CX   -11    MET     CA   1    0.3  12.011
+  3   CX   33     GLY     CA   2    0.0  12.011
+  4   CX   34     ALA     CA   3    0.0  12.011
+  5   CX   34A    ALA     CA   4    0.0  12.011
+  6   CX   10002  LYS     CA   5    0.0  12.011
+
+[ bonds ]
+1 2 1 0.15 1000
+2 3 1 0.15 1000
+3 4 1 0.15 1000
+4 5 1 0.15 1000
+5 6 1 0.15 1000
+
+[ moleculetype ]
+NA 1
+
+[ atoms ]
+  1   NA   598    NA     NA   1    1.0  22.990
+
+[ system ]
+atom_table test
+
+[ molecules ]
+Protein_chain_B 2
+NA 3
