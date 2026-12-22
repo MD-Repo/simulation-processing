@@ -4,6 +4,7 @@
 # dependencies = [
 #     "openbabel-wheel",
 #     "MDAnalysis>=2.0",
+#     "gemmi>=0.7.5",
 #     "rdkit>=2026.3.3",
 # ]
 # ///
@@ -351,6 +352,14 @@ def detect_format(path: str) -> Optional[str]:
         for L in head
     ):
         return "ITP"  # GROMACS topology / .itp text format
+
+    # Before the PDB records: a ligand's mmCIF rows start "HETATM" too, and
+    # a small mmCIF has them within the first 4 KiB
+    if any(
+        L.startswith(("data_", "loop_", "_atom_site.", "_cell.", "_entry."))
+        for L in head
+    ):
+        return "MMCIF"
 
     pdb_records = (
         "ATOM  ",
@@ -777,10 +786,10 @@ def _read_coords(sel):
     fd, tmp_path = tempfile.mkstemp(suffix=".pdb")
     os.close(fd)
     whole = _whole_positions(sel)
-    original = sel.positions.copy() if whole is not None else None
+    original = sel.positions.copy()
     try:
-        if whole is not None:
-            sel.positions = whole
+        positions = whole if whole is not None else sel.positions
+        sel.positions = _pdb_range(positions)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             sel.write(tmp_path)
@@ -793,9 +802,34 @@ def _read_coords(sel):
         mol.PerceiveBondOrders()
         return mol
     finally:
-        if original is not None:
-            sel.positions = original
-        os.unlink(tmp_path)
+        sel.positions = original
+        # MDAnalysis removes the file itself when it aborts a write
+        if os.path.exists(tmp_path):
+            os.unlink(tmp_path)
+
+
+# What a PDB's 8.3f coordinate columns hold, in Angstrom
+_PDB_MIN, _PDB_MAX = -999.999, 9999.999
+
+
+def _pdb_range(positions):
+    """`positions`, moved as a whole into what a PDB can hold when any is
+    outside it (mdrepo-rs#141: an mmCIF holds systems placed past 9999.999
+    A). Moved by whole Angstroms, so each value keeps the digits a PDB
+    writes after the point and the distances read back are unchanged; left
+    exactly as they are when they fit."""
+    if positions.size == 0 or (
+        positions.min() >= _PDB_MIN and positions.max() <= _PDB_MAX
+    ):
+        return positions
+    shift = np.floor(positions.min(axis=0))
+    moved = positions - shift
+    if moved.max() > _PDB_MAX:
+        raise ValueError(
+            "the molecule spans more than a PDB's coordinate range "
+            f"({moved.max():.1f} A after moving it to the origin)"
+        )
+    return moved
 
 
 # An amino acid's backbone atoms, by the names every force field gives them.
