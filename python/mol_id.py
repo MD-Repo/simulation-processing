@@ -774,8 +774,17 @@ def _smiles_from_coords(sel) -> dict:
         return _mol_summary(_bond_orders_from_hydrogens(mol) or mol)
     pairs, hydrogens = stated
     skeleton = _skeleton_smiles(mol, pairs)
+    from_distances = mol
     mol = _with_topology(mol, pairs, hydrogens)
-    settled = _bond_orders_from_hydrogens(mol, in_pieces=True)
+    settled = _bond_orders_from_hydrogens(
+        mol, in_pieces=True, complete=bool(hydrogens)
+    )
+    if settled is None and skeleton == _skeleton_smiles(
+        from_distances, _bonded_pairs(from_distances)
+    ):
+        # No worse than without the topology: the same bonds, and bond
+        # orders and hydrogens as OpenBabel reads them
+        mol = _bond_orders_from_hydrogens(from_distances) or from_distances
     summary = _mol_summary(settled or mol)
     summary["skeleton_smiles"] = skeleton
     summary["settled"] = settled is not None
@@ -874,6 +883,14 @@ def _with_topology(mol, pairs: list, hydrogens: dict) -> "ob.OBMol":
     out.EndModify()
     out.PerceiveBondOrders()
     return out
+
+
+def _bonded_pairs(mol) -> list:
+    """The bonds of an OBMol, as 0-based atom pairs"""
+    return [
+        (b.GetBeginAtomIdx() - 1, b.GetEndAtomIdx() - 1)
+        for b in ob.OBMolBondIter(mol)
+    ]
 
 
 def _skeleton_smiles(mol, pairs: list) -> str:
@@ -1215,7 +1232,7 @@ _MAX_BOND_ORDER_ITERATIONS = 10000
 
 
 def _bond_orders_from_hydrogens(
-    mol, in_pieces: bool = False
+    mol, in_pieces: bool = False, complete: bool = False
 ) -> Optional["ob.OBMol"]:
     """
     Bond orders settled by valence from the explicit hydrogens, on OpenBabel's
@@ -1259,6 +1276,12 @@ def _bond_orders_from_hydrogens(
     With `in_pieces`, a molecule the search refuses is searched again piece
     by piece (_settled_in_pieces). Only for bonds a topology states: a
     piece settles where the whole does not, wrong bonds included.
+
+    `complete` says that every hydrogen and every bond is known, from a
+    topology. Then only charges and resonance are left to settle, so the
+    molecule goes in pieces from the start, no bond is refused for its
+    length in this frame, and the usual resonance form is taken
+    (_usual_resonance_form).
     """
     from rdkit.Geometry import Point3D
 
@@ -1281,9 +1304,9 @@ def _bond_orders_from_hydrogens(
         rw.AddBond(i, j, Chem.BondType.SINGLE)
     rw.AddConformer(conf, assignId=True)
 
-    best = _best_bond_orders(rw, stated)
+    best = None if complete else _best_bond_orders(rw, stated)
     if best is None and in_pieces:
-        best = _settled_in_pieces(rw)
+        best = _settled_in_pieces(rw, complete)
     if best is None:
         return None
     Chem.Kekulize(best, clearAromaticFlags=True)
@@ -1295,7 +1318,7 @@ def _bond_orders_from_hydrogens(
     return None
 
 
-def _best_bond_orders(rw, stated: int):
+def _best_bond_orders(rw, stated: int, complete: bool = False):
     """The bond orders of `rw` by _settled_bond_orders, with the sulfurs last
     too where that may do better; None when neither holds."""
     orders = [None]
@@ -1306,7 +1329,7 @@ def _best_bond_orders(rw, stated: int):
     # charged atom cannot be bettered and the other is not searched.
     best, best_rank = None, None
     for order in orders:
-        m = _settled_bond_orders(rw, stated, order)
+        m = _settled_bond_orders(rw, stated, order, complete)
         if m is None:
             continue
         rank = _charge_rank(m)
@@ -1317,7 +1340,73 @@ def _best_bond_orders(rw, stated: int):
     return best
 
 
-def _settled_in_pieces(rw):
+def _aromatic_atoms(m) -> int:
+    return sum(a.GetIsAromatic() for a in m.GetAtoms())
+
+
+def _quinoid_bonds(m) -> int:
+    """Double bonds from a carbon in a ring to a carbon outside it. RDKit
+    calls a ring with two of them aromatic too, so the aromatic atoms do not
+    tell an amidine on a benzene from =C(N)N on a quinoid ring."""
+    return sum(
+        b.GetBondType() == Chem.BondType.DOUBLE
+        and b.GetBeginAtom().GetAtomicNum() == 6
+        and b.GetEndAtom().GetAtomicNum() == 6
+        and b.GetBeginAtom().IsInRing() != b.GetEndAtom().IsInRing()
+        for b in m.GetBonds()
+    )
+
+
+def _usual_resonance_form(m):
+    """The resonance form of `m` a chemist would draw, among those with the
+    same bonds and hydrogens: fewest charged atoms, then the most aromatic
+    atoms and fewest quinoid bonds, then positive charge on nitrogens that have a hydrogen to lose (so
+    the neutral form is the neutral molecule). None when every form has a
+    charge or radical no ligand carries (_implausible).
+
+    The search stops at the first form that holds. A benzimidazole with an
+    amidinium came out quinoid, =C(N)N on the ring, and a guanidinium with
+    its charge on the one nitrogen without hydrogens.
+    """
+
+    def score(x) -> tuple:
+        atoms = list(x.GetAtoms())
+        return (
+            -sum(a.GetFormalCharge() != 0 for a in atoms),
+            _aromatic_atoms(x),
+            -_quinoid_bonds(x),
+            -sum(
+                a.GetFormalCharge() > 0
+                and a.GetAtomicNum() == 7
+                and a.GetTotalNumHs(includeNeighbors=True) == 0
+                for a in atoms
+            ),
+        )
+
+    forms = [m]
+    for x in Chem.ResonanceMolSupplier(
+        m,
+        Chem.UNCONSTRAINED_CATIONS | Chem.UNCONSTRAINED_ANIONS,
+        maxStructs=_MAX_RESONANCE_FORMS,
+    ):
+        if x is None:
+            continue
+        x = Chem.Mol(x)
+        try:
+            Chem.SanitizeMol(x)
+        except Exception:
+            continue
+        forms.append(x)
+    forms = [
+        x for x in forms if not any(_implausible(a) for a in x.GetAtoms())
+    ]
+    return max(forms, key=score, default=None)
+
+
+_MAX_RESONANCE_FORMS = 200
+
+
+def _settled_in_pieces(rw, complete: bool = False):
     """The bond orders of `rw`, settled a piece at a time, or None when a
     piece will not settle.
 
@@ -1348,7 +1437,7 @@ def _settled_in_pieces(rw):
                     group.add(n.GetIdx())
                     queue.append(n.GetIdx())
         seen |= group
-        settled = _settle_piece(rw, group, full)
+        settled = _settle_piece(rw, group, full, complete)
         if settled is None:
             return None
         charges, orders = settled
@@ -1367,7 +1456,9 @@ def _settled_in_pieces(rw):
     return out
 
 
-def _settle_piece(rw, group: set, full: set) -> Optional[tuple]:
+def _settle_piece(
+    rw, group: set, full: set, complete: bool
+) -> Optional[tuple]:
     """(formal charge by atom, bond type by atom pair) for the atoms `group`
     of `rw`, searched with the four-neighbour carbons `full` beside them"""
     pos = rw.GetConformer().GetPositions()
@@ -1402,7 +1493,7 @@ def _settle_piece(rw, group: set, full: set) -> Optional[tuple]:
         conf.SetAtomPosition(k, [float(x) for x in p])
     piece.AddConformer(conf, assignId=True)
 
-    best = _best_bond_orders(piece, 0)
+    best = _best_bond_orders(piece, 0, complete)
     if best is None:
         return None
     best = Chem.Mol(best)
@@ -1449,7 +1540,7 @@ def _charges_to_try(stated: int) -> list:
     return sorted(charges, key=lambda q: (abs(q), q > 0))
 
 
-def _settled_bond_orders(rw, stated: int, order):
+def _settled_bond_orders(rw, stated: int, order, complete: bool = False):
     """The bond-order assignment for `rw` that holds with the fewest charged
     atoms and, among those, the lowest total charge (4 before 6), over the
     charges of _charges_to_try; None when none holds. Its atoms are in
@@ -1461,12 +1552,22 @@ def _settled_bond_orders(rw, stated: int, order):
     at -4 with four. An assignment at total charge q has at least |q|
     charged atoms, so once one is held with n, no charge of magnitude n or
     more can better it and the search stops: at 0 for a neutral molecule.
+
+    With `complete` the lengths of the multiple bonds are not measured. That
+    rule catches bonds forced by hydrogens the file left out; with none left
+    out it only refuses an amidinium or an amide the frame has stretched.
+    Each assignment is taken in its usual resonance form, and of two equal in
+    charges the more aromatic is kept.
     """
     from rdkit.Chem import rdDetermineBonds
 
     best, best_rank = None, None
     for charge in _charges_to_try(stated):
-        if best_rank is not None and abs(charge) >= best_rank[0]:
+        if best_rank is not None and (
+            abs(charge) > best_rank[0]
+            if complete
+            else abs(charge) >= best_rank[0]
+        ):
             break
         m = Chem.Mol(rw)
         if order is not None:
@@ -1478,11 +1579,17 @@ def _settled_bond_orders(rw, stated: int, order):
             Chem.SanitizeMol(m)
         except Exception:
             continue
-        if any(_implausible(a) for a in m.GetAtoms()):
+        if complete:
+            m = _usual_resonance_form(m)
+        if m is None or any(_implausible(a) for a in m.GetAtoms()):
             continue
-        if not _multiple_bonds_are_short(m):
+        if not complete and not _multiple_bonds_are_short(m):
             continue
         rank = _charge_rank(m)
+        if complete:
+            # An amidinium on a naphthalene, or its quinoid with two more
+            # electrons: one charged atom each, +1 and -1
+            rank += (-_aromatic_atoms(m), _quinoid_bonds(m))
         if best_rank is None or rank < best_rank:
             best, best_rank = m, rank
     if best is not None and order is not None:

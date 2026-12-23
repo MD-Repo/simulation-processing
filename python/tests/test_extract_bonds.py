@@ -539,6 +539,12 @@ def test_hydrogens_the_pdb_dropped_are_counted():
     assert left_out(METHANOL, masses, METHANOL_BONDS, range(6)) == {}
 
 
+def test_a_united_atom_residue_gives_none():
+    """Its polar hydrogen can be counted and its methyl's cannot"""
+    names, bonds = ["C1", "O1", "HO1"], [(0, 1), (1, 2)]
+    assert left_out(names, [15.035, 15.999, 1.008], bonds, [0, 1]) == {}
+
+
 def test_no_masses_no_hydrogens():
     assert left_out(METHANOL, [], METHANOL_BONDS, [1, 4]) == {}
 

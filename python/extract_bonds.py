@@ -771,6 +771,8 @@ HMR_PER_HYDROGEN = 2.016
 # fields round masses differently (12.0, 12.01, 12.011)
 HMR_TOLERANCE = 0.03
 MAX_HYDROGENS = 4
+# A mass this much over the standard one holds a hydrogen
+UNITED_ATOM_EXCESS = 0.5
 
 
 def hydrogens_left_out(
@@ -809,6 +811,14 @@ def hydrogens_left_out(
     out: Dict[int, int] = {}
     for residue in residues:
         heavy = [i for i, _ in residue.atoms if atoms[i].element != "H"]
+        if any(
+            top.masses[mapping[i]]
+            > HEAVY_MASS.get(atoms[i].element, 1e6) + UNITED_ATOM_EXCESS
+            for i in heavy
+        ):
+            # United atoms: the hydrogens on carbon are in its mass and
+            # nowhere else, so what can be counted is not all there are
+            continue
         shifted = repartitioned_hydrogens(
             [
                 (

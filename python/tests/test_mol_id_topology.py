@@ -137,35 +137,73 @@ def test_without_a_psf_nothing_changes(tmp_path):
     assert "skeleton_smiles" not in got and "settled" not in got
 
 
-@pytest.mark.parametrize("smiles", [FARNESOL, PEPTIDE, AMIDE])
-def test_in_pieces_gives_what_the_whole_search_gives(
-    smiles, tmp_path, monkeypatch
-):
-    """The whole-molecule search is refused, whatever it would have found.
-    Farnesol holds the E/Z marks, the peptide its chiral centres."""
-    real = mol_id._best_bond_orders
-    calls = []
+@pytest.mark.parametrize("smiles", [FARNESOL, PEPTIDE, AMIDE, AMP])
+def test_the_search_goes_in_pieces(smiles, tmp_path, monkeypatch):
+    """Farnesol holds the E/Z marks, the peptide its chiral centres. The
+    peptide's nine carboxylates are past the whole search's iterations."""
+    real, sizes = mol_id._best_bond_orders, []
 
-    def first_refused(rw, stated):
-        calls.append(rw.GetNumAtoms())
-        return None if len(calls) == 1 else real(rw, stated)
+    def spy(rw, *args):
+        sizes.append(rw.GetNumAtoms())
+        return real(rw, *args)
 
-    monkeypatch.setattr(mol_id, "_best_bond_orders", first_refused)
+    monkeypatch.setattr(mol_id, "_best_bond_orders", spy)
     got = Files(smiles, tmp_path).read()
-    assert len(calls) > 2
-    assert max(calls[1:]) < calls[0]
     assert (got["inchikey"], got["settled"]) == (_key(smiles), True)
+    assert len(sizes) > 1
+    whole = Chem.AddHs(Chem.MolFromSmiles(smiles)).GetNumAtoms()
+    assert max(sizes) < whole
+
+
+BENZIMIDAZOLE = "Oc1ccccc1-c1nc2ccc(C(N)=[NH2+])cc2[nH]1"
+# MDR00005727
+NAPHTHAMIDINE = "O=C(Nc1ccccc1)c1ccc2cc(C(N)=[NH2+])ccc2c1"
+GUANIDINE = "COC(=O)C[C@H]1CCCN(C1)C(N)=[NH2+]"
+
+
+@pytest.mark.parametrize("smiles", [BENZIMIDAZOLE, GUANIDINE, NAPHTHAMIDINE])
+def test_the_usual_resonance_form_is_taken(smiles, tmp_path):
+    got = Files(smiles, tmp_path).read()
+    assert (got["inchikey"], got["settled"]) == (_key(smiles), True)
+
+
+def _stretch_amidine(m, pos):
+    """Both C-N bonds of the amidinium at 1.45 A, as a frame may hold them"""
+    (match,) = m.GetSubstructMatches(
+        Chem.MolFromSmarts("[CX3](=[NH2+])[NH2]")
+    )
+    c = pos[match[0]].copy()
+    for n in match[1:]:
+        pos[n] = c + (pos[n] - c) * 1.45 / 1.33
+
+
+def test_a_stretched_double_bond_is_still_one(tmp_path):
+    files = Files(BENZIMIDAZOLE, tmp_path, distort=_stretch_amidine)
+    got = files.read()
+    assert (got["inchikey"], got["settled"]) == (_key(BENZIMIDAZOLE), True)
 
 
 def test_a_piece_that_will_not_settle_refuses_the_molecule(tmp_path):
     files = Files(ASPIRIN, tmp_path)
-    # A methyl with one hydrogen too few is a radical
-    lines = files.hydrogens.read_text().splitlines()
-    assert lines[0] == "1\t3"
-    files.hydrogens.write_text("\n".join(["1\t2"] + lines[1:]) + "\n")
+    # A hydrogen on the ester's oxygen, which has two carbons already
+    assert files.names[3] == "O4" and files.counts[4] == 0
+    with files.hydrogens.open("a") as fh:
+        fh.write("4\t1\n")
     got = files.read()
     assert got["settled"] is False
     assert got["skeleton_smiles"]
+
+
+def test_an_unsettled_ligand_is_no_worse_than_before(tmp_path):
+    """Foscarnet has no hydrogen, so there is nothing to settle it from"""
+    files = Files("[O-]C(=O)P(=O)([O-])[O-]", tmp_path)
+    before = files.read(psf=False, hydrogens=False)
+    got = files.read()
+    assert got["settled"] is False
+    assert (got["smiles"], got["charge"]) == (
+        before["smiles"],
+        before["charge"],
+    )
 
 
 @pytest.mark.parametrize("change", ["names", "count", "serial", "missing"])
