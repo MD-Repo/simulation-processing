@@ -270,3 +270,90 @@ def test_renders_a_structure_without_a_trajectory(tmp_path, name, fmt):
     assert all(190 <= side <= 200 for side in image.size), image.size
     drawn = sum(1 for px in image.getdata() if px[3] > 0)
     assert drawn > 100, "nothing was drawn"
+
+
+# --- chain colors, as the site's viewer draws them --------------------------------
+# Mol*'s "many-distinct" list starts green, orange. Mol* 4 started a
+# trajectory's colors as far into it as the model has chains, so a thumbnail
+# changed color with the chain count; Mol* 5 starts at the first.
+GREEN, ORANGE = (0x1B, 0x9E, 0x77), (0xD9, 0x5F, 0x02)
+CA_PDB = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "inputs", "mmcif", "ca.pdb"
+)
+
+
+def ca_chains(path, chain_ids):
+    """ca.pdb's 94 CA atoms once per chain ID, 40 A apart, TER between"""
+    atoms = [l for l in open(CA_PDB) if l.startswith("ATOM")]
+    out = []
+    for i, chain in enumerate(chain_ids):
+        for l in atoms:
+            x = float(l[30:38]) + 40 * i
+            out.append(f"{l[:21]}{chain}{l[22:30]}{x:8.3f}{l[38:]}")
+        out.append("TER\n")
+    path.write_text("".join(out + ["END\n"]))
+
+
+def write_ca_xtc(path, pdb):
+    import MDAnalysis as mda
+
+    u = mda.Universe(str(pdb))
+    u.dimensions = [100, 100, 100, 90, 90, 90]
+    with mda.Writer(str(path), n_atoms=u.atoms.n_atoms) as w:
+        w.write(u.atoms)
+
+
+def hue_shares(png):
+    """The share of the colored pixels within 10 degrees of green, orange"""
+    import colorsys
+
+    from PIL import Image
+
+    def hue(rgb):
+        return colorsys.rgb_to_hsv(*(v / 255 for v in rgb))
+
+    hues = [
+        h * 360
+        for h, s, v in (
+            hue(px[:3])
+            for px in Image.open(png).convert("RGBA").getdata()
+            if px[3] > 128
+        )
+        if s > 0.35 and v > 0.2
+    ]
+    assert hues, "nothing was drawn in color"
+    return [
+        sum(abs(h - hue(c)[0] * 360) < 10 for h in hues) / len(hues)
+        for c in (GREEN, ORANGE)
+    ]
+
+
+@pytest.mark.skipif(not can_render(), reason="no Xvfb or Playwright Chromium")
+@pytest.mark.parametrize("trajectory", [True, False])
+@pytest.mark.parametrize(
+    "chain_ids, colors",
+    [("A", 1), ("AB", 2), ("  ", 2)],
+    ids=["one chain", "two chains", "two chains with a blank ID"],
+)
+def test_chains_take_molstars_colors_in_order(
+    tmp_path, chain_ids, colors, trajectory
+):
+    pdb, xtc = tmp_path / "minimal.pdb", tmp_path / "sampled.xtc"
+    ca_chains(pdb, chain_ids)
+    if trajectory:
+        write_ca_xtc(xtc, pdb)
+    out = tmp_path / "thumbnail.png"
+    proc = subprocess.run(
+        [sys.executable, SCRIPT, "-s", pdb, "-t", xtc, "-o", out],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "CREATE_PREVIEW_SEM_DIR": str(tmp_path / "sem")},
+        timeout=600,
+    )
+    assert proc.returncode == 0, proc.stderr
+    green, orange = hue_shares(out)
+    if colors == 1:
+        assert green > 0.95
+    else:
+        # the rest is blended pixels at the edges
+        assert green > 0.25 and orange > 0.25 and green + orange > 0.9
