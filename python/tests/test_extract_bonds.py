@@ -464,3 +464,128 @@ def test_the_atoms_come_from_one_place(
     with pytest.raises(SystemExit):
         eb.get_args()
     assert message in capsys.readouterr().err
+
+
+# --------------------------------------------------
+# Hydrogens the pdb lacks (--hydrogens)
+
+
+@pytest.mark.parametrize(
+    "atoms, want",
+    [
+        # MISATO's glutathione: NH3 is N 7.962 and so on, no hydrogens left
+        (
+            [
+                ("N", 7.962, 0),
+                ("C", 9.994, 0),
+                ("C", 12.01, 0),
+                ("O", 16.0, 0),
+            ],
+            [3, 1, 0, 0],
+        ),
+        # every hydrogen is there: nothing is missing
+        ([("C", 5.962, 3), ("C", 7.978, 2)], [0, 0]),
+        # some are there
+        ([("C", 5.962, 0), ("N", 11.994, 1)], [3, 0]),
+        # not repartitioned, with and without hydrogens
+        ([("C", 12.01, 0), ("O", 16.0, 0)], [0, 0]),
+        ([("C", 12.011, 3), ("O", 15.999, 1)], [0, 0]),
+        # united atoms are heavier than the element
+        ([("C", 15.035, 0), ("C", 14.027, 0)], [0, 0]),
+        # another repartitioning (4 amu): not a whole number of ours
+        ([("C", 3.035, 0), ("C", 12.011, 0)], [0, 0]),
+        # an element with no hydrogens is not looked at
+        ([("CL", 35.45, 0), ("C", 9.994, 0)], [0, 1]),
+        # massless
+        ([("C", 0.0, 0)], [0]),
+        ([], []),
+    ],
+)
+def test_repartitioned_hydrogens(atoms, want):
+    assert eb.repartitioned_hydrogens(atoms) == want
+
+
+def left_out(names, masses, bonds, kept):
+    """hydrogens_left_out for one residue, of which the pdb keeps `kept`"""
+    top = eb.Topology(
+        len(names),
+        [eb.Residue("LIG", list(enumerate(names)))],
+        bonds,
+        masses,
+    )
+    atoms = [
+        eb.PdbAtom(names[t], "LIG", names[t][0], (0.0, 0.0, 0.0))
+        for t in kept
+    ]
+    residues = [
+        eb.Residue("LIG", [(p, names[t]) for p, t in enumerate(kept)])
+    ]
+    return eb.hydrogens_left_out(top, dict(enumerate(kept)), residues, atoms)
+
+
+METHANOL = ["H1", "C1", "H2", "H3", "O1", "HO1"]
+METHANOL_BONDS = [(1, 0), (1, 2), (3, 1), (1, 4), (4, 5)]
+
+
+def test_hydrogens_the_pdb_dropped_are_counted():
+    masses = [1.008, 12.01, 1.008, 1.008, 16.0, 1.008]
+    assert left_out(METHANOL, masses, METHANOL_BONDS, [1, 4]) == {0: 3, 1: 1}
+    # repartitioned, with the hydrogens still in the topology: once each
+    masses = [3.024, 5.962, 3.024, 3.024, 13.984, 3.024]
+    assert left_out(METHANOL, masses, METHANOL_BONDS, [1, 4]) == {0: 3, 1: 1}
+    # a polar hydrogen kept
+    assert left_out(METHANOL, masses, METHANOL_BONDS, [1, 4, 5]) == {0: 3}
+    # all kept
+    assert left_out(METHANOL, masses, METHANOL_BONDS, range(6)) == {}
+
+
+def test_a_united_atom_residue_gives_none():
+    """Its polar hydrogen can be counted and its methyl's cannot"""
+    names, bonds = ["C1", "O1", "HO1"], [(0, 1), (1, 2)]
+    assert left_out(names, [15.035, 15.999, 1.008], bonds, [0, 1]) == {}
+
+
+def test_no_masses_no_hydrogens():
+    assert left_out(METHANOL, [], METHANOL_BONDS, [1, 4]) == {}
+
+
+def test_a_heavy_atom_named_like_hydrogen_is_not_one():
+    assert left_out(["HG1", "C1"], [200.59, 12.01], [(0, 1)], [1]) == {}
+
+
+def test_main_writes_the_hydrogens(tmp_path, monkeypatch, capsys):
+    """A psf with repartitioned masses and no hydrogens, end to end"""
+    pdb = write(tmp_path, "full.pdb", pdb_text(LIG[:3]))
+    text = psf_text(
+        [("A", "1", "LIG", n) for n in ("C1", "C2", "O1")], [(1, 2), (2, 3)]
+    )
+    for mass in ("5.9620", "7.9780", "13.9840"):
+        text = text.replace("12.0110", mass, 1)
+    psf = write(tmp_path, "system.psf", text)
+    out, summary, hydrogens = (
+        str(tmp_path / n) for n in ("b.tsv", "b.json", "h.tsv")
+    )
+    argv = [
+        "extract_bonds.py",
+        "-p",
+        pdb,
+        "-t",
+        psf,
+        "-o",
+        out,
+        "-s",
+        summary,
+    ]
+    monkeypatch.setattr(sys, "argv", argv + ["--hydrogens", hydrogens])
+    eb.main()
+    assert open(hydrogens).read() == "1\t3\n2\t2\n3\t1\n"
+    assert json.load(open(summary))["hydrogens_left_out"] == 6
+
+    # Without a topology the file is there and empty
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["x", "-p", pdb, "-o", out, "-s", summary, "--hydrogens", hydrogens],
+    )
+    eb.main()
+    assert open(hydrogens).read() == ""
