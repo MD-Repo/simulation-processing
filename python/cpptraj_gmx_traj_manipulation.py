@@ -488,7 +488,11 @@ def main():
     elif fmt == "namd":
         verbose("Detected NAMD/PSF topology. Processing trajectory...")
         process_namd_trajectory(
-            topology_file, coordinate_file, trajectory_file, args.outdir
+            topology_file,
+            coordinate_file,
+            trajectory_file,
+            args.outdir,
+            coordinate_name=args.coord and os.path.basename(args.coord),
         )
         verbose("NAMD trajectory processing completed.")
 
@@ -1697,9 +1701,20 @@ def process_amber_trajectory(
 
 # --------------------------------------------------
 def process_namd_trajectory(
-    topology_file, coordinate_file, trajectory_file, outdir
+    topology_file,
+    coordinate_file,
+    trajectory_file,
+    outdir,
+    coordinate_name=None,
 ):
-    """Process NAMD trajectory files (PSF topology) to generate full and minimal variants"""
+    """Process NAMD trajectory files (PSF topology) to generate full and minimal variants
+
+    `coordinate_name` is the submitted file's name for an error message, when
+    `coordinate_file` is a converted copy of it (prepare_coordinates).
+
+    Exits when the submitted coordinates do not have the topology's atom
+    count (#105). That was a warning, and the only sign of it was the
+    full.gro and minimal.gro that were then not written."""
 
     # For NAMD, we use cpptraj directly since pytraj may have issues with PSF
     # cpptraj can handle PSF files natively
@@ -1807,9 +1822,22 @@ def process_namd_trajectory(
                 # If no box in coord file but we have box from trajectory, use that
                 elif box_info is not None:
                     full_structure.box = box_info
+            elif coord_source == coordinate_file:
+                # SystemExit, so the `except` below does not catch it; before
+                # the full trajectory is converted, which can take hours
+                sys.exit(
+                    f"{coordinate_name or os.path.basename(coordinate_file)} "
+                    f"has {coord_natoms} atoms, but the topology "
+                    f"{os.path.basename(topology_file)} has "
+                    f"{len(full_structure.atoms)}: they must describe the "
+                    "same atoms"
+                )
             else:
                 warn(
-                    f"Coordinate file atom count ({coord_natoms}) doesn't match topology ({len(full_structure.atoms)})"
+                    f"{os.path.basename(coord_source)} has {coord_natoms} "
+                    "atoms, but the topology "
+                    f"{os.path.basename(topology_file)} has "
+                    f"{len(full_structure.atoms)}"
                 )
         # Set box from trajectory if structure still has no box
         if (

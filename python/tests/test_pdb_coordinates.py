@@ -509,29 +509,131 @@ def test_namd_path_outputs_unchanged_for_a_plain_pdb(tmp_path):
     assert close(got, want, 1e-2)
 
 
-@needs_cpptraj
-def test_namd_path_atom_count_mismatch_still_only_warns(tmp_path):
-    """Too few coordinates: a warning and no coordinates copied, as before;
-    the run itself does not fail on it."""
-    src = open(os.path.join(MM, "ca.pdb")).read().splitlines(True)
-    first = next(
-        i for i, l in enumerate(src) if l.startswith(("ATOM", "HETATM"))
-    )
-    short = write(
-        tmp_path / "short.pdb", "".join(src[: first + 1] + ["END\n"])
-    )
-    r = run(
+# --- a structure whose atom count is not the topology's (#105) --------------------
+# It was a warning and no full.gro, which mdr-process reported as "failed to
+# create full.gro, minimal.gro".
+def ca_with(tmp_path, natoms, name, fmt):
+    """ca.pdb's first CA beads as `fmt`; past its 94, beads are repeated"""
+    from parmed import Atom, Structure
+
+    src = pmd.load_file(os.path.join(MM, "ca.pdb"))
+    s = Structure()
+    for i in range(natoms):
+        s.add_atom(Atom(name="CA", atomic_number=6), "ALA", i + 1, "A")
+    s.coordinates = [src.coordinates[i % 94] + i // 94 for i in range(natoms)]
+    s.box = [30, 30, 30, 90, 90, 90]
+    path = str(tmp_path / name)
+    s.save(path, format=fmt)
+    return path
+
+
+def run_namd(tmp_path, coord, psf=None, traj=True):
+    return run(
         tmp_path,
         "--top",
-        os.path.join(NOBOX, "ca.psf"),
-        "--traj",
-        os.path.join(NOBOX, "ca3.dcd"),
+        psf or os.path.join(NOBOX, "ca.psf"),
+        *(["--traj", os.path.join(NOBOX, "ca3.dcd")] if traj else []),
         "--coord",
-        short,
+        coord,
         "--outdir",
         str(tmp_path / "out"),
     )
-    assert "doesn't match topology" in r.stdout + r.stderr
+
+
+@needs_cpptraj
+@pytest.mark.parametrize("natoms", [1, 93, 95])
+@pytest.mark.parametrize(
+    "name, fmt",
+    [
+        ("s.pdb", "pdb"),
+        ("s.crd", "charmmcrd"),
+        ("s.rst7", "rst7"),
+        ("s.ncrst", "ncrst"),
+        ("s.gro", "gro"),
+        ("s.cif", "cif"),
+    ],
+)
+def test_namd_path_refuses_a_wrong_atom_count(tmp_path, natoms, name, fmt):
+    r = run_namd(tmp_path, ca_with(tmp_path, natoms, name, fmt))
+    assert r.returncode == 1, r.stdout + r.stderr
+    # the submitted name, also for an mmCIF, which is read from a copy
+    assert (
+        f"{name} has {natoms} atoms, but the topology ca.psf has 94"
+        in r.stderr
+    )
+    # it stops before the trajectory is converted
+    assert not (tmp_path / "out" / "full.xtc").exists()
+
+
+@needs_cpptraj
+@pytest.mark.parametrize(
+    "name, fmt",
+    [
+        ("s.pdb", "pdb"),
+        ("s.crd", "charmmcrd"),
+        ("s.rst7", "rst7"),
+        ("s.ncrst", "ncrst"),
+        ("s.gro", "gro"),
+        ("s.cif", "cif"),
+    ],
+)
+def test_namd_path_accepts_the_right_atom_count(tmp_path, name, fmt):
+    r = run_namd(tmp_path, ca_with(tmp_path, 94, name, fmt))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "but the topology" not in r.stdout + r.stderr
+    for out in ["full.gro", "minimal.gro", "full.xtc", "minimal.xtc"]:
+        assert (tmp_path / "out" / out).is_file(), out
+
+
+@needs_cpptraj
+def test_namd_path_refuses_mdr00022148s_cor_with_another_psf(tmp_path):
+    """A real .cor, 294 beads, beside a 94-bead topology"""
+    r = run_namd(tmp_path, os.path.join(COR, "A6NDU8_ca.cor"))
+    assert r.returncode == 1
+    assert (
+        "A6NDU8_ca.cor has 294 atoms, but the topology ca.psf has 94"
+        in r.stderr
+    )
+
+
+@needs_cpptraj
+def test_namd_path_refuses_a_wrong_atom_count_with_no_trajectory(tmp_path):
+    r = run_namd(
+        tmp_path, ca_with(tmp_path, 93, "s.rst7", "rst7"), traj=False
+    )
+    assert r.returncode == 1
+    assert "s.rst7 has 93 atoms, but the topology ca.psf has 94" in r.stderr
+
+
+@needs_cpptraj
+def test_amber_path_does_not_read_the_submitted_atom_count(tmp_path):
+    """With a prmtop the coordinates come from the trajectory's first frame,
+    so a restart of another size changes nothing: the run still succeeds."""
+    import MDAnalysis as mda
+    import numpy as np
+
+    top = os.path.join(HERE, "inputs", "chamber.parm7")
+    natoms = len(pmd.load_file(top).atoms)
+    u = mda.Universe.empty(natoms, trajectory=True)
+    u.atoms.positions = np.random.default_rng(1).uniform(0, 30, (natoms, 3))
+    dcd = str(tmp_path / "two.dcd")
+    with mda.Writer(dcd, n_atoms=natoms) as w:
+        for _ in range(2):
+            w.write(u.atoms)
+    assert natoms != 93
+    r = run(
+        tmp_path,
+        "--top",
+        top,
+        "--traj",
+        dcd,
+        "--coord",
+        ca_with(tmp_path, 93, "s.rst7", "rst7"),
+        "--outdir",
+        str(tmp_path / "out"),
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (tmp_path / "out" / "full.gro").is_file()
 
 
 # --- real data: zenodo 11780149 (the files in #73) -------------------------------
