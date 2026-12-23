@@ -7,7 +7,11 @@ Purpose: Create preview images
 Renders the thumbnail with Mol* (molstar) the same way the elm-mdrepo web
 viewer does -- Viewer.create + loadTrajectory(structure + sampled.xtc) -- so
 the depiction and chain coloring match the site. White background. The molstar
-build is checked in alongside this script as molstar.js / molstar.css.
+build (5.14.0, build/viewer of the npm package) is checked in alongside this
+script as molstar.js / molstar.css.
+
+Keep the Mol* version and COLOR_JS in step with the site's viewer (elm-mdrepo,
+src/web-components/molstar.js), or thumbnails and viewer differ in color.
 
 The structure is minimal.mmcif or minimal.pdb, as the site's viewer loads
 minimal.mmcif when the media host has it and minimal.pdb otherwise
@@ -227,6 +231,67 @@ def structure_format(path: str) -> str:
     return STRUCTURE_FORMATS[ext]
 
 
+# What the site's createViewer does after loading: color each polymer by its
+# label_asym_id (auth_asym_id, Mol*'s default, is blank in many PDBs, which
+# made every chain one color), and draw as ball-and-stick a polymer chain of
+# one residue, which the cartoon leaves out. Mol*'s own colors, in order from
+# the first, so they do not depend on how many chains there are. A copy of the
+# viewer's code, with its MolScript query written out: the prebuilt bundle
+# does not export the query builder.
+COLOR_JS = r"""
+async (plugin) => {
+  const loneResidueChains = (model) => {
+    const ah = model.atomicHierarchy;
+    const { offsets } = ah.chainAtomSegments;
+    const residueOf = ah.residueAtomSegments.index;
+    const trace = ah.derived.residue.traceElementIndex;
+    const counts = new Map();
+    for (let cI = 0; cI < ah.chains._rowCount; cI++) {
+      const entity = model.entities.getEntityIndex(ah.chains.label_entity_id.value(cI));
+      if (model.entities.data.type.value(entity) !== 'polymer') continue;
+      const id = ah.chains.label_asym_id.value(cI);
+      let count = counts.get(id) ?? 0;
+      const last = residueOf[offsets[cI + 1] - 1];
+      for (let rI = residueOf[offsets[cI]]; rI <= last; rI++) {
+        if (trace[rI] >= 0) count++;
+      }
+      counts.set(id, count);
+    }
+    return [...counts].filter(([, count]) => count === 1).map(([id]) => id);
+  };
+  const property = (name) =>
+    ({ head: { name: 'structure-query.atom-property.macromolecular.' + name } });
+  const call = (name, args) => ({ head: { name }, args });
+
+  const { component, hierarchy } = plugin.managers.structure;
+  for (const s of hierarchy.current.structures) {
+    const polymers = s.components.filter(c =>
+      c.representations.some(r => r.cell.transform.params?.type?.name === 'cartoon'));
+    // With no cartoon, Mol* chose a preset that draws every atom already
+    if (!polymers.length) continue;
+    await component.updateRepresentationsTheme(polymers, {
+      color: 'chain-id', colorParams: { asymId: 'label' },
+    });
+    const chainIds = loneResidueChains(s.cell.obj.data.model);
+    if (!chainIds.length) continue;
+    const lone = await plugin.builders.structure.tryCreateComponentFromExpression(
+      s.cell,
+      call('structure-query.generator.atom-groups', {
+        'chain-test': call('core.set.has', [
+          call('core.type.set', chainIds), property('label_asym_id')]),
+        'residue-test': call('core.logic.not', [property('is-non-standard')]),
+      }),
+      'lone-residues',
+      { label: 'Single-residue chains' });
+    if (lone) {
+      await plugin.builders.structure.representation.addRepresentation(
+        lone, { type: 'ball-and-stick' });
+    }
+  }
+}
+"""
+
+
 # Mirror the site: Viewer.create + loadTrajectory(model + coordinates), with all
 # panels/overlays off so the screenshot is just the molecule on a white
 # background.
@@ -262,10 +327,11 @@ async ({structure, format, xtcB64}) => {
   } else {
     await viewer.loadStructureFromData(structure, format);
   }
+  await (__COLOR_JS__)(viewer.plugin);
   viewer.plugin.managers.camera.reset();
   return true;
 }
-"""
+""".replace("__COLOR_JS__", COLOR_JS.strip())
 
 
 # --------------------------------------------------
