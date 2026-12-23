@@ -279,6 +279,31 @@ def inchi_pair(mol1: ob.OBMol, mol2: ob.OBMol) -> Tuple[str, str, str]:
     return _inchi_openbabel(mol1), _inchi_openbabel(mol2), OPENBABEL
 
 
+def skeleton(smi: str) -> str:
+    """The heavy atoms and which are joined, as a canonical SMILES of single
+    bonds with no hydrogens, charges or stereo. "" if it cannot be read.
+
+    Unlike the InChI /c layer it needs no valid molecule, so it can compare
+    a molecule whose bond orders are unknown (mol_id.py's `skeleton_smiles`).
+    """
+
+    mol = Chem.MolFromSmiles(smi, sanitize=False)
+    if mol is None:
+        return ""
+    rw = Chem.RWMol()
+    place = {}
+    for a in mol.GetAtoms():
+        if a.GetAtomicNum() != 1:
+            atom = Chem.Atom(a.GetAtomicNum())
+            atom.SetNoImplicit(True)
+            place[a.GetIdx()] = rw.AddAtom(atom)
+    for b in mol.GetBonds():
+        i, j = b.GetBeginAtomIdx(), b.GetEndAtomIdx()
+        if i in place and j in place:
+            rw.AddBond(place[i], place[j], Chem.BondType.SINGLE)
+    return Chem.MolToSmiles(rw.GetMol())
+
+
 def compare(smi1: str, smi2: str) -> dict:
     mol1 = parse_smiles(smi1)
     mol2 = parse_smiles(smi2)
@@ -458,6 +483,9 @@ def compare(smi1: str, smi2: str) -> dict:
         "hydrogens2": hydrogens2,
         "same_hydrogens": same_hydrogens,
         "same_hydrogens_less_charge": same_hydrogens_less_charge,
+        # The same heavy-atom graph, bond orders aside: like
+        # same_connectivity, without needing an InChI of either
+        "same_skeleton": skeleton(smi1) == skeleton(smi2) != "",
         "same_connectivity_and_stereo": same_stereo,
         "same_inchi": same_inchi,
         "differences": differences,

@@ -287,3 +287,26 @@ def test_composition_counts_implicit_and_explicit_hydrogens():
     assert hydrogens == 2
     assert cs.formula_text(heavy) == "CCl2O"
     assert cs.formula_text(heavy, hydrogens) == "CH2Cl2O"
+
+
+@pytest.mark.parametrize(
+    "one, two, same",
+    [
+        # bond orders, hydrogens, charges and stereo aside
+        ("c1ccccc1", "C1CCCCC1", True),
+        ("C[C@H](N)C(=O)O", "C[C@@H]([NH3+])C([O-])=O", True),
+        ("CS(=O)(=O)N", "[C]-[S](-[O])(-[O])-[N]", True),
+        # a nitrogen of four bonds and no charge: no InChI from RDKit
+        ("C[NH]1CCOCC1", "[C]-[N]1-[C]-[C]-[O]-[C]-[C]-1", True),
+        # elements and bonds are not
+        ("c1ccccc1", "c1ccncc1", False),
+        ("CCCC", "CC(C)C", False),
+        ("CCO", "CC.O", False),
+    ],
+)
+def test_same_skeleton(one, two, same):
+    assert cs.compare(one, two)["same_skeleton"] is same
+
+
+def test_an_unreadable_smiles_has_no_skeleton():
+    assert cs.skeleton("not a molecule") == ""

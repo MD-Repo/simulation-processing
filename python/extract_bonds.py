@@ -47,6 +47,14 @@ and C-Br at 1.95-1.98 A). Never H-H, never an ion. Checked 2026-11-02 on 36
 systems against 420,301 bonds read from their topologies: none missed, none
 added. When a topology is used, the guess still runs as a cross-check, and
 a disagreement is a warning.
+
+--hydrogens also writes how many hydrogens each atom has in the topology
+and not in full.pdb. MISATO keeps heavy atoms only, and a ligand's bond
+orders cannot be settled without its hydrogens (mol_id.py). They are
+counted two ways (hydrogens_left_out): the topology's own hydrogens that
+full.pdb lacks, and, where the topology was stripped too, what hydrogen mass
+repartitioning took off the heavy atoms: a CH2 carbon weighs 7.978, not
+12.010.
 """
 
 import argparse
@@ -141,6 +149,7 @@ class Args(NamedTuple):
     topology: List[str]
     out: str
     summary: str
+    hydrogens: Optional[str]
 
 
 @dataclass
@@ -168,6 +177,8 @@ class Topology:
     num_atoms: int
     residues: List[Residue]
     bonds: List[Bond]
+    # by atom index; empty when the source gives none
+    masses: List[float] = field(default_factory=list)
 
 
 @dataclass
@@ -186,6 +197,9 @@ class Result:
     # where the atoms and coordinates came from: "full.pdb", or
     # "full.atoms.tsv + full.xtc"
     atoms_from: str = ""
+    # atom index -> hydrogens the topology has on it and full.pdb does not;
+    # only atoms with some
+    hydrogens: Dict[int, int] = field(default_factory=dict)
 
 
 # --------------------------------------------------
@@ -239,6 +253,13 @@ def get_args() -> Args:
         required=True,
     )
 
+    parser.add_argument(
+        "-y",
+        "--hydrogens",
+        help="Also write the hydrogens left out: atom serial and count",
+        metavar="FILE",
+    )
+
     args = parser.parse_args()
 
     tables = args.atoms is not None or args.xtc is not None
@@ -257,6 +278,7 @@ def get_args() -> Args:
         topology=args.topology,
         out=args.out,
         summary=args.summary,
+        hydrogens=args.hydrogens,
     )
 
 
@@ -278,6 +300,11 @@ def main() -> None:
     with open(args.out, "wt") as fh:
         for i, j in result.bonds:
             print(i + 1, j + 1, sep="\t", file=fh)
+
+    if args.hydrogens is not None:
+        with open(args.hydrogens, "wt") as fh:
+            for i, n in sorted(result.hydrogens.items()):
+                print(i + 1, n, sep="\t", file=fh)
 
     with open(args.summary, "wt") as fh:
         json.dump(summary(result), fh, indent=2)
@@ -305,6 +332,7 @@ def summary(result: Result) -> dict:
         "guess_missing": result.guess_missing,
         "guess_extra": result.guess_extra,
         "long_bonds": result.long_bonds,
+        "hydrogens_left_out": sum(result.hydrogens.values()),
         "warnings": result.warnings,
     }
 
@@ -377,6 +405,7 @@ def extract_from(
             long_bonds=count_long(bonds, atoms, box),
             warnings=notes,
             atoms_from=atoms_from,
+            hydrogens=hydrogens_left_out(top, mapping, residues, atoms),
         )
         disagree = result.guess_missing + result.guess_extra
         if disagree > max(3, len(bonds) // 1000):
@@ -584,7 +613,11 @@ def read_topology(kind: str, path: str) -> Topology:
         bonds = []
     if not bonds:
         raise ValueError("it holds no bonds")
-    return Topology(len(u.atoms), residues, bonds)
+    try:
+        masses = [float(m) for m in u.atoms.masses]
+    except Exception:
+        masses = []
+    return Topology(len(u.atoms), residues, bonds, masses)
 
 
 # --------------------------------------------------
@@ -612,6 +645,7 @@ def read_psf(path: str) -> Topology:
         raise ValueError("no !NATOM section")
 
     residues: List[Residue] = []
+    masses: List[float] = []
     prev = None
     for i in range(natom):
         f = next(lines).split()
@@ -622,6 +656,10 @@ def read_psf(path: str) -> Topology:
             residues.append(Residue(f[3]))
             prev = key
         residues[-1].atoms.append((i, f[4]))
+        try:
+            masses.append(float(f[7]))
+        except (IndexError, ValueError):
+            masses.append(0.0)
 
     nbond = next(
         (
@@ -649,7 +687,7 @@ def read_psf(path: str) -> Topology:
     bonds = list(zip(ids[0 : 2 * nbond : 2], ids[1 : 2 * nbond : 2]))
     if any(not (0 <= i < natom and 0 <= j < natom) for i, j in bonds):
         raise ValueError("a bond names an atom it does not have")
-    return Topology(natom, residues, bonds)
+    return Topology(natom, residues, bonds, masses)
 
 
 # --------------------------------------------------
@@ -721,6 +759,100 @@ def map_bonds(
                 continue
             bonds.add((a, b))
     return bonds
+
+
+# --------------------------------------------------
+# Standard masses of the elements a hydrogen is bonded to
+HEAVY_MASS = {"C": 12.011, "N": 14.007, "O": 15.999, "S": 32.06, "P": 30.974}
+# What repartitioning moves from a heavy atom to each of its hydrogens: they
+# go from 1.008 to 3.024 (ParmEd's HMassRepartition and tleap's default)
+HMR_PER_HYDROGEN = 2.016
+# How far from a whole number of hydrogens a mass may be, in hydrogens. Force
+# fields round masses differently (12.0, 12.01, 12.011)
+HMR_TOLERANCE = 0.03
+MAX_HYDROGENS = 4
+
+
+def hydrogens_left_out(
+    top: Topology,
+    mapping: Dict[int, int],
+    residues: List[Residue],
+    atoms: List[PdbAtom],
+) -> Dict[int, int]:
+    """pdb atom index -> how many hydrogens the topology has on that atom and
+    the pdb does not, for the atoms that have some.
+
+    Two kinds, added up: hydrogens that are atoms of the topology and map to
+    none of the pdb's, and hydrogens stripped from the topology as well,
+    which its repartitioned masses still show (`repartitioned_hydrogens`).
+    Nothing without masses: a name starting with H may be mercury."""
+
+    if len(top.masses) != top.num_atoms:
+        return {}
+
+    names = {i: n for r in top.residues for i, n in r.atoms}
+
+    def is_hydrogen(i: int) -> bool:
+        name = names.get(i, "").lstrip("0123456789").upper()
+        return name[:1] in ("H", "D") and 0 < top.masses[i] < 4.5
+
+    used = set(mapping.values())
+    bonded: Counter = Counter()
+    dropped: Counter = Counter()
+    for i, j in set(top.bonds):
+        for heavy, h in ((i, j), (j, i)):
+            if is_hydrogen(h) and not is_hydrogen(heavy):
+                bonded[heavy] += 1
+                if h not in used:
+                    dropped[heavy] += 1
+
+    out: Dict[int, int] = {}
+    for residue in residues:
+        heavy = [i for i, _ in residue.atoms if atoms[i].element != "H"]
+        shifted = repartitioned_hydrogens(
+            [
+                (
+                    atoms[i].element,
+                    top.masses[mapping[i]],
+                    bonded[mapping[i]],
+                )
+                for i in heavy
+            ]
+        )
+        for i, n in zip(heavy, shifted):
+            total = n + dropped[mapping[i]]
+            if 0 < total <= MAX_HYDROGENS:
+                out[i] = total
+    return out
+
+
+# --------------------------------------------------
+def repartitioned_hydrogens(
+    atoms: List[Tuple[str, float, int]],
+) -> List[int]:
+    """For the heavy atoms of one residue, as (element, mass, hydrogens
+    bonded to it in the topology): the hydrogens its mass shows and the
+    topology lacks.
+
+    Taken only when the whole residue reads as repartitioned: each C, N, O,
+    S and P a whole number of hydrogens lighter than its standard mass, and
+    never fewer than the topology bonds to it. Otherwise all zeros: another
+    scheme, or united atoms, whose masses are over the standard one."""
+
+    none = [0] * len(atoms)
+    shown = []
+    for element, mass, bonded in atoms:
+        if element not in HEAVY_MASS:
+            shown.append(bonded)
+            continue
+        x = (HEAVY_MASS[element] - mass) / HMR_PER_HYDROGEN
+        n = round(x)
+        if abs(x - n) > HMR_TOLERANCE or not 0 <= n <= MAX_HYDROGENS:
+            return none
+        shown.append(n)
+    if any(n < bonded for n, (_, _, bonded) in zip(shown, atoms)):
+        return none
+    return [n - bonded for n, (_, _, bonded) in zip(shown, atoms)]
 
 
 # --------------------------------------------------
